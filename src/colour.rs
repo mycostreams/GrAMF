@@ -8,10 +8,15 @@ pub enum ColourBy {
     TFirst,
     Width,
     Hyperedge,
+    /// ln S_dag, the membrane area grown beyond the edge in the growth DAG (sidecar CSV).
+    LnS,
+    /// ln S_e, the routed S, from the same sidecar.
+    LnSe,
 }
 
 impl ColourBy {
-    pub const ALL: [ColourBy; 4] = [ColourBy::Uniform, ColourBy::TFirst, ColourBy::Width, ColourBy::Hyperedge];
+    pub const ALL: [ColourBy; 6] =
+        [ColourBy::Uniform, ColourBy::TFirst, ColourBy::Width, ColourBy::Hyperedge, ColourBy::LnS, ColourBy::LnSe];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -19,6 +24,17 @@ impl ColourBy {
             ColourBy::TFirst => "t_first",
             ColourBy::Width => "width",
             ColourBy::Hyperedge => "hyperedge",
+            ColourBy::LnS => "ln S (growth DAG)",
+            ColourBy::LnSe => "ln S_e (routed)",
+        }
+    }
+
+    /// Column of `Store::s_dag` for the S modes.
+    pub fn s_column(self) -> Option<usize> {
+        match self {
+            ColourBy::LnS => Some(0),
+            ColourBy::LnSe => Some(1),
+            _ => None,
         }
     }
 }
@@ -34,6 +50,16 @@ impl Scale {
     pub fn sample(self, x: f32) -> [f32; 4] {
         self.cmap.sample(if self.reversed { 1.0 - x } else { x })
     }
+}
+
+/// S colour range (µm², log scale), the same on every store and frame, and the v_b knee S0.
+pub const S_RANGE_UM2: (f32, f32) = (1e3, 1e7);
+pub const S_KNEE_UM2: f32 = 1.4e5;
+
+/// Position of `s` (µm²) on the ln S scale, 0..1 across [`S_RANGE_UM2`] (not clamped).
+pub fn s_unit(s: f32) -> f32 {
+    let (lo, hi) = S_RANGE_UM2;
+    (s / lo).ln() / (hi / lo).ln()
 }
 
 const UNIFORM: [f32; 4] = [0.75, 0.9, 0.6, 1.0];
@@ -183,6 +209,13 @@ pub fn vertex_colours(store: &Store, by: ColourBy, cmap: Scale, n_timepoints: us
             h if h >= 0 => id_colour(h),
             _ => MISSING,
         }),
+        ColourBy::LnS | ColourBy::LnSe => {
+            let col = by.s_column().unwrap_or(0);
+            per_edge(&|e| match store.s_dag.as_ref().map(|s| s[e][col]) {
+                Some(s) if s > 0.0 => cmap.sample(s_unit(s)), // NaN fails > 0
+                _ => MISSING,
+            })
+        }
     }
 }
 
@@ -199,5 +232,7 @@ mod tests {
         assert!(close(v.sample(1.0), [0.993, 0.906, 0.144, 1.0]));
         assert_eq!(v.sample(2.0), v.sample(1.0)); // clamped
         assert_eq!(quantile([3.0, f32::NAN, 1.0, 2.0].into_iter(), 0.5), Some(2.0));
+        assert!(super::s_unit(1e3).abs() < 1e-6 && (super::s_unit(1e7) - 1.0).abs() < 1e-6);
+        assert!((super::s_unit(1e5) - 0.5).abs() < 1e-6);
     }
 }

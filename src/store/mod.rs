@@ -7,6 +7,7 @@ use std::path::Path;
 mod detached;
 mod grid;
 mod route;
+mod s_dag;
 mod width;
 
 pub use detached::{DETACHED_END_UM, DetachedEnd};
@@ -81,6 +82,9 @@ pub struct Store {
     /// The registrator's flow layer in this store (`/flow_runs`, `/flow_measurements`), shown
     /// read-only until it is imported.
     pub flow_in_store: Option<FlowLayer>,
+    /// Per edge `[S_dag, S_e]` (µm², NaN = none) from the `S_dag.csv` sidecar next to the
+    /// store; None without one.
+    pub s_dag: Option<Vec<[f32; 2]>>,
     /// Grid over arc segments for nearest-arc queries; built on first use.
     pub segment_grid: std::sync::OnceLock<SegmentGrid>,
     /// Per arc vertex, its arc length (µm) from its arc's first point; built on first use.
@@ -230,6 +234,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
     for (e, &[u, v]) in edge_nodes.iter().enumerate() {
         edge_by_nodes.entry((u.min(v), u.max(v))).or_insert(e);
     }
+    let s_dag = s_dag::read_s_sidecar(path, &edge_by_nodes, n_edges);
     let trails_in_store = match (
         file.dataset("flow_trails_names").and_then(|d| d.read_raw::<hdf5_metno::types::VarLenUnicode>()),
         read_i64("flow_trails_offsets"),
@@ -281,6 +286,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
         edge_by_nodes,
         trails_in_store,
         flow_in_store,
+        s_dag,
         segment_grid: Default::default(),
         arc_s: Default::default(),
         detached: Default::default(),
