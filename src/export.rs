@@ -15,6 +15,8 @@ pub struct Tables {
     pub widths_t: bool,
     pub timepoints: bool,
     pub hyperedges: bool,
+    /// The annotation author's hand-annotated hyperedges and their ordered edges.
+    pub manual_hyperedges: bool,
     pub geometry: bool,
 }
 
@@ -26,6 +28,7 @@ impl Default for Tables {
             widths_t: true,
             timepoints: true,
             hyperedges: true,
+            manual_hyperedges: true,
             geometry: false,
         }
     }
@@ -99,6 +102,7 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
         .filter(|&e| req.keep_excluded || !flagged(e))
         .collect();
     let hyperedge = |e: usize| ann.hyperedge.get(&e).copied().unwrap_or(s.hyperedge[e]);
+    let owner = ann.hyperedge_owner();
 
     // Added edges travel with the scope when both their nodes are endpoints of exported edges
     // (always, for the whole plate).
@@ -151,6 +155,7 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
             "excluded",
             "duplicate_of",
             "note",
+            "manual_hyperedge",
         ]
         .map(String::from));
         for &e in &edges {
@@ -186,6 +191,7 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
                     .get(&e)
                     .map_or(String::new(), usize::to_string),
                 ann.notes.get(&Target::Edge(e)).cloned().unwrap_or_default(),
+                owner.get(&(e as i64)).map_or(String::new(), i64::to_string),
             ]);
         }
         for x in &added {
@@ -218,6 +224,7 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
                 "0".into(),
                 String::new(),
                 String::new(),
+                owner.get(&x.id).map_or(String::new(), i64::to_string),
             ]);
         }
         files.push(("edges.csv", out));
@@ -341,6 +348,61 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
         files.push(("hyperedges.csv", out));
     }
 
+    if req.tables.manual_hyperedges && !ann.hyperedges.is_empty() {
+        // every hand-annotated hyperedge with an edge in scope (all, for the whole plate)
+        let in_scope: BTreeSet<i64> = edges.iter().map(|&e| e as i64).chain(added.iter().map(|x| x.id)).collect();
+        let chosen: Vec<_> = ann
+            .hyperedges
+            .iter()
+            .filter(|(_, h)| whole || h.edges.iter().any(|e| in_scope.contains(e)))
+            .collect();
+        let length = |step: (i64, i64, i64)| ann.step_length(s, step).map_or(f64::NAN, |l| l as f64);
+        let t_of = |id: i64| s.edge_t.get(id as usize).copied().filter(|_| id < crate::annotations::ADDED_EDGE_ID_START);
+        let opt = |v: Option<i64>| v.map_or(String::new(), |v| v.to_string());
+        let mut out = row(&["manual_hyperedge", "name", "n_edges", "total_length_um", "t_first_min", "base_node", "tip_node", "parent", "branch_node"]
+            .map(String::from));
+        let mut steps = row(&["manual_hyperedge", "order", "edge_id", "source", "from_node", "to_node", "direction", "length_um"].map(String::from));
+        for &(&id, h) in &chosen {
+            let t = h.edges.iter().filter_map(|&e| t_of(e)).fold(f32::INFINITY, f32::min);
+            out += &row(&[
+                id.to_string(),
+                h.name.clone(),
+                h.edges.len().to_string(),
+                num(h.steps().map(length).sum()),
+                if t.is_finite() { (t as i64).to_string() } else { String::new() },
+                opt(h.base()),
+                opt(h.tip()),
+                opt(h.parent),
+                opt(h.branch_node),
+            ]);
+            for (i, (e, from, to)) in h.steps().enumerate() {
+                let added_edge = e >= crate::annotations::ADDED_EDGE_ID_START;
+                let first_node = if added_edge {
+                    ann.added.iter().find(|x| x.id == e).map(|x| x.u)
+                } else {
+                    s.edge_nodes.get(e as usize).map(|n| n[0])
+                };
+                let along = match ann.step_span(s, e, from, to) {
+                    // u -> v of /edges, which a few percent of arcs are stored against
+                    Some((s0, s1)) if s0 != s1 => (s0 < s1) != s.arc_reversed(e as usize),
+                    _ => first_node == Some(from),
+                };
+                steps += &row(&[
+                    id.to_string(),
+                    i.to_string(),
+                    e.to_string(),
+                    if added_edge { "added" } else { "pipeline" }.into(),
+                    from.to_string(),
+                    to.to_string(),
+                    if along { "1" } else { "-1" }.into(),
+                    num(length((e, from, to))),
+                ]);
+            }
+        }
+        files.push(("manual_hyperedges.csv", out));
+        files.push(("manual_hyperedge_edges.csv", steps));
+    }
+
     if req.tables.geometry {
         let mut out = String::from("{\"type\":\"FeatureCollection\",\"features\":[\n");
         let mut first = true;
@@ -424,6 +486,13 @@ fn readme(
          split_nodes.csv (only when there are T-junction bridges): nodes from 1000000000 that split\n\
          pipeline edge edge_id at s_um micrometres along its arc from arc_start_node (the arc's stored\n\
          first point, which is v rather than u for some edges); the added edge ending there is the bridge.\n\
+         manual_hyperedges.csv: hyperedges annotated by hand in GrAMF (one hypha each, ids per\n\
+         annotation file, unrelated to the pipeline's hyperedge ids); parent / branch_node say\n\
+         which hyperedge a branch leaves and where. manual_hyperedge_edges.csv lists their edges\n\
+         in order from base to tip; direction = 1 when the step runs u -> v of edges.csv.\n\
+         An edge split by a T-junction bridge has one row per piece (from_node / to_node name the\n\
+         split nodes, length_um is the piece's), so edge_id can repeat and n_edges counts pieces.\n\
+         edges.csv manual_hyperedge names the hand-annotated hyperedge an edge belongs to.\n\
          edge_widths_t.csv: per (edge, timepoint) widths from /edge_width_timesteps.\n",
         now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %Z"),
         version = env!("CARGO_PKG_VERSION"),
@@ -495,6 +564,8 @@ mod tests {
             Target::Edge(0),
             Some("a, \"quoted\" note".into()),
         ));
+        let way = crate::annotations::ManualHyperedge { name: "main".into(), nodes: vec![12, 11, 10], edges: vec![1, 0], ..Default::default() };
+        a.edit(Op::SetManualHyperedges(vec![(1, Some(way))]));
         let tables = Tables {
             widths_t: false,
             timepoints: false,
@@ -521,7 +592,7 @@ mod tests {
         assert_eq!(lines.len(), 4); // header, 2 pipeline, 1 added
         assert_eq!(
             lines[1],
-            "0,pipeline,10,11,5.000,1,,,2.000,0.100,7,3.000,4.000,0,,\"a, \"\"quoted\"\" note\""
+            "0,pipeline,10,11,5.000,1,,,2.000,0.100,7,3.000,4.000,0,,\"a, \"\"quoted\"\" note\",1"
         );
         assert!(lines[2].starts_with("1,pipeline,11,12,5.000,2,,,,,9,"));
         assert!(lines[2].contains(",1,,")); // excluded flag kept
@@ -532,6 +603,9 @@ mod tests {
 
         let dropped = get(&build(&req(false)).unwrap(), "edges.csv");
         assert!(!dropped.lines().any(|l| l.starts_with("1,pipeline")));
+        assert_eq!(get(&files, "manual_hyperedges.csv").lines().nth(1), Some("1,main,2,10.000,1,12,10,,"));
+        let steps = get(&files, "manual_hyperedge_edges.csv");
+        assert_eq!(steps.lines().skip(1).collect::<Vec<_>>(), ["1,0,1,pipeline,12,11,-1,5.000", "1,1,0,pipeline,11,10,-1,5.000"]);
         let hyper = get(&build(&req(false)).unwrap(), "hyperedges.csv");
         assert_eq!(hyper.lines().nth(1), Some("7,1,5.000,1"));
     }
@@ -561,5 +635,34 @@ mod tests {
         assert!(get("edges.csv").contains("\n1000000,added,12,1000000000,7.500,"));
         // the split node ends both pieces of edge 0 and the bridge
         assert!(get("nodes.csv").contains("\n1000000000,1.500,2.000,3,0,0,"));
+    }
+
+    #[test]
+    fn a_hyperedge_over_a_split_edge_exports_its_pieces() {
+        let mut store = tiny_store();
+        store.arcs.points.swap(0, 1); // edge 0 = nodes 10 -> 11, its arc now stored 11 -> 10
+        let mut a = Annotations::new("simon", "");
+        let n = crate::annotations::SplitNode { id: 1_000_000_000, edge_id: 0, s_um: 1.0 };
+        a.edit(Op::AddTJunction(n, AddedEdge { id: 1_000_000, u: 12, v: n.id }));
+        let way = crate::annotations::ManualHyperedge { nodes: vec![10, n.id, 11], edges: vec![0, 0], ..Default::default() };
+        a.edit(Op::SetManualHyperedges(vec![(1, Some(way))]));
+        let req = Request {
+            store: &store,
+            store_path: Path::new("/x/stg_store.h5"),
+            plate: "TST0000A001",
+            axis: None,
+            annotations: Some(&a),
+            edges: vec![0, 1],
+            scope: "whole plate".into(),
+            keep_excluded: true,
+            tables: Tables { widths_t: false, timepoints: false, ..Default::default() },
+        };
+        let files = build(&req).unwrap();
+        let get = |name| files.iter().find(|f| f.0 == name).unwrap().1.clone();
+        assert_eq!(get("manual_hyperedges.csv").lines().nth(1), Some("1,,2,5.000,1,10,11,,"));
+        assert_eq!(
+            get("manual_hyperedge_edges.csv").lines().skip(1).collect::<Vec<_>>(),
+            ["1,0,0,pipeline,10,1000000000,1,4.000", "1,1,0,pipeline,1000000000,11,1,1.000"]
+        );
     }
 }

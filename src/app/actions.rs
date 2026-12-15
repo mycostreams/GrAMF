@@ -435,6 +435,10 @@ impl App {
                 Some(ui::Selection::Node(n)) => (store.incident_edges(n), format!("edges of node {}", store.node_ids[n])),
                 Some(ui::Selection::Hyperedge(h)) => (store.hyperedge_edges(h), format!("hyperedge {h}")),
                 Some(ui::Selection::Added(id)) => (vec![], format!("added edge {id}")),
+                Some(ui::Selection::Manual(id)) => (
+                    self.annot.as_ref().map_or(vec![], |st| st.manual_edges(id)),
+                    format!("your hyperedge M{id}"),
+                ),
                 Some(ui::Selection::Box) => (self.boxed.clone(), format!("box selection of {} edges", self.boxed.len())),
                 None => (vec![], "empty selection".into()),
             },

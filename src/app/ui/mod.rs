@@ -33,6 +33,8 @@ pub enum Selection {
     Hyperedge(i64),
     /// Id of an edge added in an annotation file
     Added(i64),
+    /// Id of one of the user's hand-annotated hyperedges
+    Manual(i64),
     /// The edges inside the last box drawn with the Box select tool
     Box,
 }
@@ -170,6 +172,9 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
                 st.tool = tool;
                 st.first = None;
             }
+        }
+        if st.tool == annotate::Tool::Hyperedge && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            st.finish_hyperedge();
         }
     }
     if confirm {
@@ -356,9 +361,14 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
         }
         if let (Some(st), Some(store)) = (annot.as_deref_mut(), store) {
             ui.separator();
-            match annotate::panel(ui, st, store, unreachable_trails) {
+            let time = timeline.map_or(f32::INFINITY, |t| t.index as f32);
+            match annotate::panel(ui, st, store, unreachable_trails, time) {
                 annotate::PanelAction::Ops(ops) => actions.ops.extend(ops),
                 annotate::PanelAction::OpenSettings => actions.open_settings = true,
+                annotate::PanelAction::SelectHyperedge(id) => {
+                    st.activate_hyperedge(id);
+                    actions.select = Some(Selection::Manual(id));
+                }
                 annotate::PanelAction::None => (),
             }
         }

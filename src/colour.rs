@@ -130,7 +130,7 @@ impl Cmap {
 }
 
 /// Distinct hue per id (golden-ratio steps), full saturation.
-fn id_colour(id: i64) -> [f32; 4] {
+pub fn id_colour(id: i64) -> [f32; 4] {
     let h = (id as f64 * 0.618_033_988_75).fract() as f32 * 6.0;
     let x = 1.0 - (h % 2.0 - 1.0).abs();
     let [r, g, b] = match h as u32 {
