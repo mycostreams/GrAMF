@@ -4,15 +4,40 @@ use super::*;
 
 /// Nearest added edge (own or a visible other author's) within `radius` µm.
 fn pick_added(store: &Store, st: &AnnotationState, at: [f32; 2], radius: f32) -> Option<i64> {
-    let pos = |id: &i64| store.node_index.get(id).map(|&n| store.node_pos[n]);
     std::iter::once((&st.own, st.own_visible))
         .chain(st.others.iter().map(|(a, v)| (a, *v)))
         .filter(|(_, visible)| *visible)
-        .flat_map(|(a, _)| &a.added)
-        .filter_map(|e| Some((e.id, crate::store::segment_dist2(at, pos(&e.u)?, pos(&e.v)?))))
+        .flat_map(|(a, _)| a.added.iter().map(move |e| (a, e)))
+        .filter_map(|(a, e)| {
+            let pos = |id: &i64| a.node_at(store, *id).map(|x| x.0);
+            Some((e.id, crate::store::segment_dist2(at, pos(&e.u)?, pos(&e.v)?)))
+        })
         .filter(|&(_, d)| d <= radius * radius)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)
+}
+
+/// Within this distance (µm) of an arc's end, a T-junction click connects to the end's node.
+const T_JUNCTION_END_SNAP_UM: f32 = 2.0;
+
+/// The bridge from store node `from` to the point of edge `e` nearest `at`: an added edge to a
+/// new split node there, or (`None` split) to the edge's end node when the point is at an end
+/// of the arc. `None` when `from` is an end of `e` itself.
+fn t_junction(store: &Store, own: &Annotations, from: i64, e: usize, at: [f32; 2]) -> Option<(AddedEdge, Option<SplitNode>)> {
+    let ends = store.arc_end_nodes(e)?;
+    if ends.contains(&from) {
+        return None;
+    }
+    let (s, _) = store.project_on_arc(e, at)?;
+    let length = store.arc_length(e);
+    let id = own.next_added_id();
+    if s <= T_JUNCTION_END_SNAP_UM || s >= length - T_JUNCTION_END_SNAP_UM {
+        let v = if s <= T_JUNCTION_END_SNAP_UM { ends[0] } else { ends[1] };
+        return Some((AddedEdge { id, u: from, v }, None));
+    }
+    let max_node = store.node_ids.iter().copied().max().unwrap_or(0);
+    let n = SplitNode { id: own.next_split_id(max_node), edge_id: e, s_um: s };
+    Some((AddedEdge { id, u: from, v: n.id }, Some(n)))
 }
 
 impl App {
@@ -159,6 +184,18 @@ impl App {
                 st.active_trail = Some(name);
                 ui::Selection::Node(n)
             }),
+            // second click off any node but on an edge: a T-junction bridge onto that edge
+            Tool::AddEdge if st.first.is_some() && node().is_none() => {
+                let first = st.first.take().expect("checked");
+                edge().and_then(|e| {
+                    let (a, n) = t_junction(store, &st.own, store.node_ids[first], e, at)?;
+                    op = Some(match n {
+                        Some(n) => Op::AddTJunction(n, a),
+                        None => Op::AddEdge(a),
+                    });
+                    Some(ui::Selection::Added(a.id))
+                })
+            }
             Tool::AddEdge => node().map(|n| match st.first.take() {
                 Some(first) if first != n => {
                     let added = AddedEdge {

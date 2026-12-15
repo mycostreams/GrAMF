@@ -110,15 +110,24 @@ pub(super) fn inspector(
             let found = mine.map(|a| (st.author.clone(), a)).or_else(|| {
                 st.others.iter().find_map(|(o, _)| o.added.iter().find(|a| a.id == id).map(|a| (o.author.clone(), *a)))
             });
+            let layer = |author: &str| if author == st.author { Some(&st.own) } else { st.others.iter().map(|(o, _)| o).find(|o| o.author == author) };
             if let Some((author, a)) = found {
+                let junction = layer(&author).and_then(|l| l.t_junction_of(&a));
                 egui::Grid::new("added").num_columns(2).show(ui, |ui| {
                     row(ui, "nodes", format!("{} – {}", a.u, a.v));
+                    if let Some(n) = junction {
+                        row(ui, "T-junction", format!("edge {} at {:.1} µm along its arc", n.edge_id, n.s_um));
+                    }
                     row(ui, "author", author);
                 });
             }
             if let Some(a) = mine {
                 if ui.button("Remove").clicked() {
-                    ops.push(Op::RemoveAddedEdge(a));
+                    // a bridge goes together with its split node
+                    ops.push(match st.own.t_junction_of(&a) {
+                        Some(n) => Op::RemoveTJunction(n, a),
+                        None => Op::RemoveAddedEdge(a),
+                    });
                 }
             }
         }

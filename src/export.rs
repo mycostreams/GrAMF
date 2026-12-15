@@ -102,12 +102,16 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
 
     // Added edges travel with the scope when both their nodes are endpoints of exported edges
     // (always, for the whole plate).
-    let endpoints: BTreeSet<i64> = edges
+    let mut endpoints: BTreeSet<i64> = edges
         .iter()
         .filter_map(|&e| s.edge_nodes.get(e))
         .flatten()
         .copied()
         .collect();
+    // T-junction split nodes on exported edges count as their endpoints too
+    let in_scope: BTreeSet<usize> = edges.iter().copied().collect();
+    let splits: Vec<_> = ann.splits.iter().filter(|n| in_scope.contains(&n.edge_id)).copied().collect();
+    endpoints.extend(splits.iter().map(|n| n.id));
     let whole = req.edges.len() == s.n_edges();
     let added: Vec<_> = ann
         .added
@@ -115,7 +119,7 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
         .filter(|x| whole || (endpoints.contains(&x.u) && endpoints.contains(&x.v)))
         .copied()
         .collect();
-    let node_pos = |id: i64| s.node_index.get(&id).map(|&n| s.node_pos[n]);
+    let node_pos = |id: i64| ann.node_at(s, id).map(|x| x.0);
 
     let hours = |t: f32, since: Option<i64>| -> String {
         match (req.axis, since) {
@@ -217,6 +221,16 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
             ]);
         }
         files.push(("edges.csv", out));
+
+        if !splits.is_empty() {
+            let mut out = row(&["node_id", "edge_id", "s_um", "arc_start_node", "arc_end_node", "x_um", "y_um"].map(String::from));
+            for n in &splits {
+                let [start, end] = s.arc_end_nodes(n.edge_id).map_or([String::new(), String::new()], |x| x.map(|id| id.to_string()));
+                let [x, y] = node_pos(n.id).unwrap_or([f32::NAN; 2]);
+                out += &row(&[n.id.to_string(), n.edge_id.to_string(), num(n.s_um as f64), start, end, num(x as f64), num(y as f64)]);
+            }
+            files.push(("split_nodes.csv", out));
+        }
     }
 
     if req.tables.nodes {
@@ -230,14 +244,16 @@ pub fn build(req: &Request) -> Result<Vec<(&'static str, String)>, String> {
                 *degree.entry(*id).or_default() += 1;
             }
         }
+        // a split node also ends the two pieces of the edge it splits
+        for n in &splits {
+            *degree.entry(n.id).or_default() += 2;
+        }
         let mut out = row(&[
             "node_id", "x_um", "y_um", "degree", "is_root", "is_tip", "t_first", "note",
         ]
         .map(String::from));
         for (id, d) in &degree {
-            let n = s.node_index.get(id);
-            let [x, y] = n.map_or([f32::NAN; 2], |&n| s.node_pos[n]);
-            let t = n.map_or(f32::NAN, |&n| s.node_t[n]);
+            let ([x, y], t) = ann.node_at(s, *id).unwrap_or(([f32::NAN; 2], f32::NAN));
             out += &row(&[
                 id.to_string(),
                 num(x as f64),
@@ -405,6 +421,9 @@ fn readme(
          overrides come from the annotations named above; consumers should drop rows with\n\
          excluded = 1 or a duplicate_of value.\n\
          nodes.csv: degree counts the exported edges; is_tip = degree 1.\n\
+         split_nodes.csv (only when there are T-junction bridges): nodes from 1000000000 that split\n\
+         pipeline edge edge_id at s_um micrometres along its arc from arc_start_node (the arc's stored\n\
+         first point, which is v rather than u for some edges); the added edge ending there is the bridge.\n\
          edge_widths_t.csv: per (edge, timepoint) widths from /edge_width_timesteps.\n",
         now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %Z"),
         version = env!("CARGO_PKG_VERSION"),
@@ -515,5 +534,32 @@ mod tests {
         assert!(!dropped.lines().any(|l| l.starts_with("1,pipeline")));
         let hyper = get(&build(&req(false)).unwrap(), "hyperedges.csv");
         assert_eq!(hyper.lines().nth(1), Some("7,1,5.000,1"));
+    }
+
+    #[test]
+    fn t_junction_exports_its_split_node() {
+        let store = tiny_store();
+        let mut a = Annotations::new("simon", "");
+        let n = crate::annotations::SplitNode { id: 1_000_000_000, edge_id: 0, s_um: 2.5 };
+        a.edit(Op::AddTJunction(n, AddedEdge { id: 1_000_000, u: 12, v: n.id }));
+        let tables = Tables { widths_t: false, timepoints: false, ..Default::default() };
+        let req = Request {
+            store: &store,
+            store_path: Path::new("/x/stg_store.h5"),
+            plate: "TST0000A001",
+            axis: None,
+            annotations: Some(&a),
+            edges: vec![0, 1],
+            scope: "whole plate".into(),
+            keep_excluded: true,
+            tables,
+        };
+        let files = build(&req).unwrap();
+        let get = |name| files.iter().find(|f| f.0 == name).unwrap().1.clone();
+        // halfway along edge 0 (0,0)-(3,4); node 12 is at (6,8)
+        assert_eq!(get("split_nodes.csv").lines().nth(1), Some("1000000000,0,2.500,10,11,1.500,2.000"));
+        assert!(get("edges.csv").contains("\n1000000,added,12,1000000000,7.500,"));
+        // the split node ends both pieces of edge 0 and the bridge
+        assert!(get("nodes.csv").contains("\n1000000000,1.500,2.000,3,0,0,"));
     }
 }

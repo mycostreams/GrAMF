@@ -54,8 +54,16 @@ Unknown datasets or newer schema versions are shown in the inspector, never refu
   the duplicate), hyperedge override, root nodes, spore corrections, free-text note, and
   **added edges** — node-to-node only, own id range, drawn polyline (straight by default),
   no time/width data unless supplied.
-- Not now: edge splitting / mid-edge attachment (the 34.5 µm anchor-seg segmentation makes
-  node-to-node reach almost anywhere), width re-estimation (stretch goal).
+- **T-junction bridges** (2026-12-15, for arc-unit stores, whose edges run junction to junction):
+  with Add edge, click a loose hypha end, then a point on a trunk edge. That adds a split node
+  on the trunk (own id range from 1 000 000 000, or past the store's largest node id) and an
+  added edge from the hypha end to it, as one undoable edit; removing the bridge removes its
+  split node. The trunk keeps its `edge_id`: consumers split it at the node. A click within
+  2 µm of an arc end connects to that end's node instead. The split position `s_um` is µm
+  along the edge's arc **in stored `/arcs_points` order** (the `/arc_time_runs` axis), never
+  from node1 of `/edges`: ~3 % of arcs run node2 -> node1, and mixing the two put amftrack2024's
+  evidence-bridge splits at the mirror point (#279). Trails route over the trunk's pieces.
+- Not now: width re-estimation (stretch goal).
 
 ### Annotation file `annotations.<author>.h5`
 
@@ -70,7 +78,8 @@ Unknown datasets or newer schema versions are shown in the inspector, never refu
   | `/duplicate_of` | `edge_id`, `of_edge_id` (consumers drop `edge_id`) |
   | `/hyperedge_overrides` | `edge_id`, `hyperedge` |
   | `/roots` | `node_id` |
-  | `/added_edges` | `id` (from 1 000 000), `u`, `v` (node ids; straight, no time/width) |
+  | `/added_edges` | `id` (from 1 000 000), `u`, `v` (node ids, `v` may be a split node; straight, no time/width) |
+  | `/split_nodes` | `id` (from 1 000 000 000), `edge_id`, `s_um` (µm along the stored arc); only when there are any |
   | `/notes` | `kind` (`edge`/`node`), `id`, `text` |
   | `/history` | `utc`, `author`, `op` — append-only, every applied edit including undo/redo |
 
@@ -162,7 +171,7 @@ STG integration (overlay a frame on the backbone for matching debug) later.
 - 2D+t globally registered volumes (after the volume → STG pipeline exists).
 - 3D networks (~1–1.5 y): keep 3D vertex positions and the depth buffer; ortho camera now.
 - Compute & plot workflow: computed properties (decided per item) and plots.
-- Width re-estimation; edge splitting / mid-edge attachment.
+- Width re-estimation.
 
 ## 7. UI layout
 
@@ -383,5 +392,7 @@ store as it was is kept beside it as `stg_store.h5.bak-before-gramf-publish-<dat
 asking, it names any trails or roots in the store that the annotations lack (they would be
 dropped) and offers to import them first; the confirm dialog names the flow layer it replaces.
 Measurements on added edges have no store `edge_id`, so they stay in the annotation file
-(the status line counts them). STHype's `read_flow_mappings` and `read_root_nodes` read
+(the status line counts them). T-junction split nodes go to `/split_nodes` (`id, edge_id, s_um,
+x_um, y_um, arc_start_node, arc_end_node`), so readers know which store node `s_um` counts
+from; a bridge's `/added_edges` row takes the split edge as the neighbour at its split end. STHype's `read_flow_mappings` and `read_root_nodes` read
 the result.

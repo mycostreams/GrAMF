@@ -29,7 +29,7 @@ pub(super) fn trail_overlay(
             let active = own && st.active_trail.as_deref() == Some(name.as_str());
             let stroke = Stroke::new(if active { 4.0 } else if own { 3.0 } else { 2.0 }, colour);
             match routes.get(&(a.author.clone(), name.clone())).and_then(|r| r.2.as_ref()) {
-                Some(path) => shapes.push(Shape::line(store.path_polyline(path).into_iter().map(to_pt).collect(), stroke)),
+                Some(path) => shapes.push(Shape::line(store.path_polyline(path, &a.split_pieces(store)).into_iter().map(to_pt).collect(), stroke)),
                 None => {
                     let points: Vec<egui::Pos2> = waypoints.iter().filter_map(pos).map(to_pt).collect();
                     shapes.extend(Shape::dashed_line(&points, stroke, 5.0, 5.0));
@@ -133,7 +133,20 @@ pub(super) fn tool_overlay(
         }
         if let (Tool::AddEdge, Some(first)) = (st.tool, st.first) {
             let from = to_pt(store.node_pos[first]);
-            let to = hover.map_or(cursor_pt, |n| to_pt(store.node_pos[n]));
+            // off any node: preview the T-junction point on the edge under the cursor
+            let split = hover.is_none().then(|| {
+                let (_, v) = store.grid().nearest(&store.arcs, at, PICK_RADIUS_PX * renderer.um_per_px())?;
+                let e = store.arcs.offsets.partition_point(|&o| o <= v) - 1;
+                (store.edge_t[e] <= t).then(|| store.project_on_arc(e, at)).flatten().map(|x| to_pt(x.1))
+            });
+            let to = match (hover, split.flatten()) {
+                (Some(n), _) => to_pt(store.node_pos[n]),
+                (None, Some(p)) => {
+                    shapes.push(Shape::circle_stroke(p, 5.0, Stroke::new(2.0_f32, accent)));
+                    p
+                }
+                _ => cursor_pt,
+            };
             shapes.push(Shape::circle_filled(from, 4.0, accent));
             shapes.extend(Shape::dashed_line(&[from, to], Stroke::new(2.0, accent), 6.0, 4.0));
         }

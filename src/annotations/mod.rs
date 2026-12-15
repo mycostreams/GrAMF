@@ -25,7 +25,22 @@ pub enum Target {
     Node(i64),
 }
 
-/// A user-drawn edge between two existing nodes (straight; no time or width data).
+/// Split nodes (T-junctions) get ids from here up, clear of any pipeline node id.
+pub const SPLIT_NODE_ID_START: i64 = 1_000_000_000;
+
+/// A point on a store edge where a T-junction bridge meets it: a node of the annotation
+/// layer that splits edge `edge_id` in two. `s_um` is µm along the edge's arc from its first
+/// `/arcs_points` vertex (the stored order, the `/arc_time_runs` axis), not from node1 of
+/// `/edges`: a few percent of arcs are stored node2 -> node1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplitNode {
+    pub id: i64,
+    pub edge_id: usize,
+    pub s_um: f32,
+}
+
+/// A user-drawn edge between two nodes (straight; no time or width data). `v` may be a
+/// [`SplitNode`] id (a T-junction bridge).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AddedEdge {
     pub id: i64,
@@ -122,6 +137,9 @@ pub enum Op {
     SetRoot(i64, bool),
     AddEdge(AddedEdge),
     RemoveAddedEdge(AddedEdge),
+    /// A T-junction bridge: split a store edge at a new node and connect a node to it.
+    AddTJunction(SplitNode, AddedEdge),
+    RemoveTJunction(SplitNode, AddedEdge),
     SetNote(Target, Option<String>),
     /// A named trail's waypoints (node ids); `None` deletes the trail.
     SetTrail(String, Option<Vec<i64>>),
@@ -147,6 +165,10 @@ impl Op {
             Op::SetRoot(n, v) => format!("set_root node={n} value={v}"),
             Op::AddEdge(a) => format!("add_edge id={} u={} v={}", a.id, a.u, a.v),
             Op::RemoveAddedEdge(a) => format!("remove_added_edge id={}", a.id),
+            Op::AddTJunction(n, a) => {
+                format!("add_t_junction node={} edge={} s_um={:.2} bridge id={} from={}", n.id, n.edge_id, n.s_um, a.id, a.u)
+            }
+            Op::RemoveTJunction(n, a) => format!("remove_t_junction node={} bridge id={}", n.id, a.id),
             Op::SetNote(t, n) => format!("set_note {} text={:?}", target_name(*t), n.as_deref().unwrap_or("")),
             Op::SetTrail(name, w) => match w {
                 Some(w) => format!("set_trail name={name:?} waypoints={w:?}"),
@@ -189,6 +211,8 @@ pub struct Annotations {
     pub hyperedge: BTreeMap<usize, i64>,
     pub roots: BTreeSet<i64>,
     pub added: Vec<AddedEdge>,
+    /// Split nodes of T-junction bridges.
+    pub splits: Vec<SplitNode>,
     pub notes: BTreeMap<Target, String>,
     /// Trail name -> waypoints (node ids); the routed path is derived from the STG.
     pub trails: BTreeMap<String, Vec<i64>>,
@@ -213,6 +237,52 @@ impl Annotations {
 
     pub fn next_added_id(&self) -> i64 {
         self.added.iter().map(|a| a.id + 1).max().unwrap_or(ADDED_EDGE_ID_START)
+    }
+
+    /// The next split node id: past this file's own and past every store node id.
+    pub fn next_split_id(&self, max_store_node_id: i64) -> i64 {
+        self.splits.iter().map(|n| n.id + 1).chain([SPLIT_NODE_ID_START, max_store_node_id + 1]).max().unwrap_or(SPLIT_NODE_ID_START)
+    }
+
+    pub fn split(&self, id: i64) -> Option<&SplitNode> {
+        self.splits.iter().find(|n| n.id == id)
+    }
+
+    /// The T-junction an added edge is the bridge of, if it is one.
+    pub fn t_junction_of(&self, a: &AddedEdge) -> Option<SplitNode> {
+        self.split(a.v).or_else(|| self.split(a.u)).copied()
+    }
+
+    /// Position (µm) and appearance time of a node: a store node, or one of this layer's
+    /// split nodes (on its edge's arc).
+    pub fn node_at(&self, store: &crate::store::Store, id: i64) -> Option<([f32; 2], f32)> {
+        if let Some(&n) = store.node_index.get(&id) {
+            return Some((store.node_pos[n], store.node_t.get(n).copied().unwrap_or(0.0)));
+        }
+        let n = self.split(id).filter(|n| n.edge_id < store.n_edges())?;
+        Some((store.point_at_s(n.edge_id, n.s_um)?, store.t_at_s(n.edge_id, n.s_um)))
+    }
+
+    /// The stretches this layer's split nodes cut their edges into.
+    pub fn split_pieces(&self, store: &crate::store::Store) -> Vec<crate::store::Piece> {
+        store.split_pieces(self.splits.iter().map(|n| (n.id, n.edge_id, n.s_um)))
+    }
+
+    /// The pieces store edge `edge_id` is cut into by this layer's split nodes, in order along
+    /// its arc from its start node; empty when it is not split.
+    pub fn pieces_of(&self, store: &crate::store::Store, edge_id: usize) -> Vec<crate::store::Piece> {
+        store.split_pieces(self.splits.iter().filter(|n| n.edge_id == edge_id).map(|n| (n.id, n.edge_id, n.s_um)))
+    }
+
+    /// Edges to route over besides the store's: added edges (straight) and the pieces of split
+    /// edges, as `(u, v, length_um)`.
+    pub fn route_extra(&self, store: &crate::store::Store) -> Vec<(i64, i64, f32)> {
+        let pos = |id: &i64| self.node_at(store, *id).map(|x| x.0);
+        let added = self.added.iter().filter_map(|e| {
+            let (p, q) = (pos(&e.u)?, pos(&e.v)?);
+            Some((e.u, e.v, (q[0] - p[0]).hypot(q[1] - p[1])))
+        });
+        added.chain(self.split_pieces(store).into_iter().map(|p| (p.a, p.b, p.s_b - p.s_a))).collect()
     }
 
     /// Applies `op`, returning its inverse. Does not touch undo/redo or history.
@@ -243,6 +313,16 @@ impl Annotations {
             Op::RemoveAddedEdge(a) => {
                 self.added.retain(|x| x.id != a.id);
                 Op::AddEdge(a)
+            }
+            Op::AddTJunction(n, a) => {
+                self.splits.push(n);
+                self.added.push(a);
+                Op::RemoveTJunction(n, a)
+            }
+            Op::RemoveTJunction(n, a) => {
+                self.splits.retain(|x| x.id != n.id);
+                self.added.retain(|x| x.id != a.id);
+                Op::AddTJunction(n, a)
             }
             Op::SetNote(t, n) => Op::SetNote(t, set(&mut self.notes, t, n)),
             Op::SetTrail(name, w) => {
@@ -340,6 +420,7 @@ impl Annotations {
             && self.hyperedge.is_empty()
             && self.roots.is_empty()
             && self.added.is_empty()
+            && self.splits.is_empty()
             && self.notes.is_empty()
             && self.trails.is_empty()
             && self.registration.is_empty()
@@ -405,7 +486,7 @@ mod tests {
 
         let p = publish::publish_with_backup(&a, &store, 10, &paths, "bak1").unwrap();
         let backup = dir.join("stg_store.h5.bak1");
-        assert_eq!(p, Published { measurements: 1, on_added_edges: 1, trails: 1, roots: 1, added_edges: 0, backup: backup.clone() });
+        assert_eq!(p, Published { measurements: 1, on_added_edges: 1, trails: 1, roots: 1, added_edges: 0, split_nodes: 0, backup: backup.clone() });
         // the backup is the store as it was
         let b = hdf5_metno::File::open(&backup).unwrap();
         assert_eq!(b.dataset("root_nodes").unwrap().read_raw::<i64>().unwrap(), [7]);
@@ -497,6 +578,76 @@ mod tests {
         assert_eq!(b.registration.video_scale, Some(1.1458));
         assert_eq!(b.history.len(), 14);
         assert!(!b.dirty);
+    }
+
+    /// Trunk edge 0 = nodes 1 -> 2 in `/edges`, its arc stored from node 2 (x = 100) to node 1
+    /// (x = 0); edge 1 = nodes 3 -> 4, a hypha whose end 3 stops short of the trunk.
+    fn t_store() -> crate::store::Store {
+        let mut s = crate::store::Store {
+            arcs: crate::store::Arcs {
+                offsets: vec![0, 3, 5],
+                points: vec![[100.0, 0.0], [50.0, 0.0], [0.0, 0.0], [30.0, 10.0], [30.0, 60.0]],
+                min: [0.0; 2],
+                max: [100.0, 60.0],
+            },
+            vertex_t: vec![0.0; 5],
+            node_ids: vec![1, 2, 3, 4],
+            node_pos: vec![[0.0, 0.0], [100.0, 0.0], [30.0, 10.0], [30.0, 60.0]],
+            node_t: vec![0.0; 4],
+            edge_nodes: vec![[1, 2], [3, 4]],
+            edge_length_um: vec![100.0, 50.0],
+            edge_t: vec![0.0; 2],
+            ..Default::default()
+        };
+        s.node_index = s.node_ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+        s.edge_by_nodes = s.edge_nodes.iter().enumerate().map(|(e, &[u, v])| ((u.min(v), u.max(v)), e)).collect();
+        s
+    }
+
+    #[test]
+    fn t_junction_splits_the_trunk_where_it_was_clicked() {
+        let store = t_store();
+        let mut a = Annotations::new("simon", "fp");
+        // bridge hypha end 3 onto the trunk at x = 30: 70 um along the stored arc (from node 2)
+        let (s, p) = store.project_on_arc(0, [30.0, 6.0]).unwrap();
+        assert_eq!((s, p), (70.0, [30.0, 0.0]));
+        let split = SplitNode { id: a.next_split_id(4), edge_id: 0, s_um: s };
+        assert_eq!(split.id, SPLIT_NODE_ID_START);
+        let bridge = AddedEdge { id: a.next_added_id(), u: 3, v: split.id };
+        a.edit(Op::AddTJunction(split, bridge));
+        assert_eq!(a.node_at(&store, split.id).map(|x| x.0), Some([30.0, 0.0]));
+        assert_eq!(a.t_junction_of(&bridge), Some(split));
+        // the trunk's pieces, from the node its arc starts at
+        let ends: Vec<(i64, i64, f32)> = a.pieces_of(&store, 0).iter().map(|p| (p.a, p.b, p.s_b - p.s_a)).collect();
+        assert_eq!(ends, [(2, split.id, 70.0), (split.id, 1, 30.0)]);
+        assert!(a.pieces_of(&store, 1).is_empty());
+
+        // a trail from the hypha's far end to node 1 crosses the bridge and the short piece
+        let path = store.route(&[4, 1], &a.route_extra(&store)).unwrap();
+        assert_eq!(path, [4, 3, split.id, 1]);
+        let line = store.path_polyline(&path, &a.split_pieces(&store));
+        assert_eq!(line, [[30.0, 60.0], [30.0, 10.0], [30.0, 0.0], [0.0, 0.0]]);
+
+        // one undo removes the bridge and its split node together
+        assert!(a.undo());
+        assert!(a.splits.is_empty() && a.added.is_empty());
+        assert!(a.redo());
+
+        let dir = std::env::temp_dir().join(format!("gramf-test-tj-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("annotations.simon.h5");
+        save(&a, &path, &BTreeMap::new()).unwrap();
+        let b = load(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((b.splits.clone(), b.added.clone()), (vec![split], vec![bridge]));
+        assert!(b.history.iter().any(|h| h.op.starts_with("add_t_junction")));
+    }
+
+    #[test]
+    fn trail_polyline_follows_a_reversed_arc_the_right_way() {
+        let store = t_store();
+        // node 1 -> node 2 walks edge 0 against its stored order: starts at x = 0
+        assert_eq!(store.path_polyline(&[1, 2], &[]), [[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]]);
     }
 
     #[test]

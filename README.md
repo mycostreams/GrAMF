@@ -16,9 +16,10 @@ on Publish, the store's flow layer. See
   (plate dates from the lab registry `AMF-PlateList`); colour by t_first, width or hyperedge;
 - click to inspect edges, nodes and hyperedges;
 - per-author annotation files `annotations.<author>.h5` (exclude, merge duplicates, roots,
-  added edges, trails, notes, hyperedge overrides) with undo/redo;
+  added edges, T-junction bridges, trails, notes, hyperedge overrides) with undo/redo;
 - video registration: places the plate's flow runs on the STG and matches them to its edges;
-- **Publish to store** writes the flow layer, trails, roots and your added edges (`/added_edges`) into the store, after keeping
+- **Publish to store** writes the flow layer, trails, roots and your added edges (`/added_edges`, with T-junction
+  split points in `/split_nodes`) into the store, after keeping
   the original as `stg_store.h5.bak-before-gramf-publish-<date>`. This is the only time GrAMF
   writes a store;
 - CSV / GeoJSON export with a provenance README;
@@ -50,6 +51,7 @@ to point elsewhere.
 | Cmd/Ctrl + = / − / 0 / 2 (View menu); Home | zoom in / out / fit the plate / zoom to the selection; fit |
 | ← → / Space tap | previous / next timepoint (Video registration: run) / play |
 | V B X M R E T | tools: select, box select, exclude, merge duplicate, root, add edge, trail |
+| Add edge (E): a node, then a point on an edge | T-junction: bridges a loose hypha end onto the middle of a trunk, splitting the trunk there |
 | Esc | cancel a tool step, else clear the selection |
 | Cmd/Ctrl+S, +Z, +Shift+Z | save annotations, undo, redo |
 | File > Export tables… | CSVs (+ README) for the plate, the view, or the selection (incl. a box) |

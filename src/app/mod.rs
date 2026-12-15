@@ -15,7 +15,7 @@ mod window;
 use actions::reveal_in_file_manager;
 use overlays::{detached_overlay, id_labels, tool_overlay, trail_overlay};
 
-use crate::annotations::{self, AddedEdge, Annotations, Op};
+use crate::annotations::{self, AddedEdge, Annotations, Op, SplitNode};
 use crate::colour::vertex_colours;
 use annotate::{AnnotationState, Pending, Tool};
 use crate::registry;
@@ -232,10 +232,10 @@ fn ms(since: Instant) -> f64 {
 
 /// The user's own added edges as straight segments (matching includes them).
 fn added_segments(store: &Store, annot: Option<&AnnotationState>) -> Vec<crate::video::matching::AddedSegment> {
-    let pos = |id: &i64| store.node_index.get(id).map(|&n| store.node_pos[n]);
-    annot
-        .into_iter()
-        .flat_map(|st| &st.own.added)
+    let Some(own) = annot.map(|st| &st.own) else { return vec![] };
+    let pos = |id: &i64| own.node_at(store, *id).map(|x| x.0);
+    own.added
+        .iter()
         .filter_map(|e| Some(crate::video::matching::AddedSegment { id: e.id, a: pos(&e.u)?, b: pos(&e.v)? }))
         .collect()
 }
