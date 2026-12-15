@@ -87,6 +87,20 @@ fn write_file(a: &Annotations, path: &Path, trail_paths: &BTreeMap<String, Vec<i
     ints(&g, "node_offsets", &no)?;
     ints(&g, "nodes", &nv)?;
 
+    // Hand-annotated hyperedges: node path and edges base to tip, both CSR; -1 = no parent.
+    let g = f.create_group("hyperedges")?;
+    let hs = &a.hyperedges;
+    ints(&g, "id", &hs.keys().copied().collect::<Vec<_>>())?;
+    strs(&g, "name", &hs.values().map(|h| h.name.clone()).collect::<Vec<_>>())?;
+    ints(&g, "parent", &hs.values().map(|h| h.parent.unwrap_or(-1)).collect::<Vec<_>>())?;
+    ints(&g, "branch_node", &hs.values().map(|h| h.branch_node.unwrap_or(-1)).collect::<Vec<_>>())?;
+    let (no, nv) = csr(&mut hs.values().map(|h| h.nodes.clone()));
+    ints(&g, "node_offsets", &no)?;
+    ints(&g, "nodes", &nv)?;
+    let (eo, ev) = csr(&mut hs.values().map(|h| h.edges.clone()));
+    ints(&g, "edge_offsets", &eo)?;
+    ints(&g, "edges", &ev)?;
+
     write_registration(&f, &a.registration, &ints, &strs)?;
     if let Some(flow) = &a.flow {
         f.new_dataset_builder().with_data(&flow.runs[..]).create("flow_runs")?;
@@ -276,6 +290,27 @@ fn read_file(path: &Path) -> hdf5_metno::Result<Annotations> {
             .into_iter()
             .enumerate()
             .map(|(i, name)| (name, points[offsets[i] as usize..offsets[i + 1] as usize].to_vec()))
+            .collect();
+    }
+    // Optional: files written before hand-annotated hyperedges existed have no /hyperedges.
+    if let Ok(ids) = ints("hyperedges/id") {
+        let (names, parents, branch) = (strs("hyperedges/name")?, ints("hyperedges/parent")?, ints("hyperedges/branch_node")?);
+        let (no, nv, eo, ev) =
+            (ints("hyperedges/node_offsets")?, ints("hyperedges/nodes")?, ints("hyperedges/edge_offsets")?, ints("hyperedges/edges")?);
+        let some = |v: i64| (v >= 0).then_some(v);
+        a.hyperedges = ids
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let h = ManualHyperedge {
+                    name: names[i].clone(),
+                    nodes: nv[no[i] as usize..no[i + 1] as usize].to_vec(),
+                    edges: ev[eo[i] as usize..eo[i + 1] as usize].to_vec(),
+                    parent: some(parents[i]),
+                    branch_node: some(branch[i]),
+                };
+                (id, h)
+            })
             .collect();
     }
     let (utc, authors, ops) = (ints("history/utc")?, strs("history/author")?, strs("history/op")?);

@@ -33,6 +33,7 @@ pub fn show(ctx: &egui::Context, d: &mut ExportDialog, authors: &[String], has_s
         ui.checkbox(&mut d.tables.widths_t, "edge_widths_t.csv (width per edge and timepoint)");
         ui.checkbox(&mut d.tables.timepoints, "timepoints.csv");
         ui.checkbox(&mut d.tables.hyperedges, "hyperedges.csv");
+        ui.checkbox(&mut d.tables.manual_hyperedges, "manual_hyperedges.csv + manual_hyperedge_edges.csv (yours, by hand)");
         ui.checkbox(&mut d.tables.geometry, "geometry.geojson (polylines, for QGIS / shapely)");
 
         ui.separator();

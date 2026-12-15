@@ -30,6 +30,10 @@ impl App {
                 ui::Selection::Edge(e) => pts.extend(arc(*e)),
                 ui::Selection::Node(n) => pts.push(store.node_pos[*n]),
                 ui::Selection::Hyperedge(h) => store.hyperedge_edges(*h).into_iter().for_each(|e| pts.extend(arc(e))),
+                ui::Selection::Manual(id) => {
+                    let h = self.annot.as_ref()?.own.hyperedges.get(id)?;
+                    pts.extend(super::hyperedge_tool::polyline(store, h));
+                }
                 ui::Selection::Added(id) => added.iter().filter(|a| a.id == *id).for_each(|a| pts.extend([a.a, a.b])),
                 ui::Selection::Box => self.boxed.iter().for_each(|&e| pts.extend(arc(e))),
             }
@@ -47,6 +51,7 @@ impl App {
             Some(ui::Selection::Edge(e)) => vec![e],
             Some(ui::Selection::Node(n)) => store.incident_edges(n),
             Some(ui::Selection::Hyperedge(h)) => store.hyperedge_edges(h),
+            Some(ui::Selection::Manual(id)) => self.annot.as_ref().map_or(vec![], |st| st.manual_edges(id)),
             Some(ui::Selection::Box) => self.boxed.clone(),
             Some(ui::Selection::Added(_)) | None => vec![], // the overlay highlights added edges
         };
@@ -159,6 +164,25 @@ impl App {
                 st.active_trail = Some(name);
                 ui::Selection::Node(n)
             }),
+            Tool::Hyperedge => match node() {
+                Some(n) => match super::hyperedge_tool::click_node(store, &st.own, st.active_hyperedge, store.node_ids[n], t) {
+                    Ok((edit, id)) => {
+                        op = edit;
+                        st.active_hyperedge = Some(id);
+                        st.hyperedge_msg = None;
+                        Some(ui::Selection::Manual(id))
+                    }
+                    Err(msg) => {
+                        st.hyperedge_msg = Some(msg);
+                        None
+                    }
+                },
+                // a click on one of the user's hyperedges (not on a node) picks it to extend
+                None => edge().and_then(|e| st.own.hyperedge_owner().get(&(e as i64)).copied()).map(|id| {
+                    st.activate_hyperedge(id);
+                    ui::Selection::Manual(id)
+                }),
+            },
             Tool::AddEdge => node().map(|n| match st.first.take() {
                 Some(first) if first != n => {
                     let added = AddedEdge {

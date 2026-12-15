@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 mod file;
+mod hyperedges;
 mod publish;
 
 pub use file::{load, save};
+pub use hyperedges::{ManualHyperedge, delete_changes, join_changes, split_changes};
 pub use publish::{Published, publish};
 
 pub const SCHEMA_VERSION: i64 = 1;
@@ -119,6 +121,8 @@ pub enum Op {
     /// `(edge, keeper)`: `edge` duplicates `keeper`; consumers drop `edge`.
     SetDuplicateOf(usize, Option<usize>),
     SetHyperedge(usize, Option<i64>),
+    /// Hand-annotated hyperedges set (`Some`) or deleted (`None`) together, as one edit.
+    SetManualHyperedges(Vec<(i64, Option<ManualHyperedge>)>),
     SetRoot(i64, bool),
     AddEdge(AddedEdge),
     RemoveAddedEdge(AddedEdge),
@@ -144,6 +148,13 @@ impl Op {
             Op::SetExcluded(e, v) => format!("set_excluded edge={e} value={v}"),
             Op::SetDuplicateOf(e, k) => format!("set_duplicate_of edge={e} of={}", opt(k)),
             Op::SetHyperedge(e, h) => format!("set_hyperedge edge={e} hyperedge={}", opt(h)),
+            Op::SetManualHyperedges(changes) => {
+                let one = |(id, h): &(i64, Option<ManualHyperedge>)| match h {
+                    Some(h) => format!("{id}:nodes={:?},parent={}", h.nodes, opt(&h.parent)),
+                    None => format!("{id}:deleted"),
+                };
+                format!("set_manual_hyperedges {}", changes.iter().map(one).collect::<Vec<_>>().join(";"))
+            }
             Op::SetRoot(n, v) => format!("set_root node={n} value={v}"),
             Op::AddEdge(a) => format!("add_edge id={} u={} v={}", a.id, a.u, a.v),
             Op::RemoveAddedEdge(a) => format!("remove_added_edge id={}", a.id),
@@ -187,6 +198,8 @@ pub struct Annotations {
     pub excluded: BTreeSet<usize>,
     pub duplicate_of: BTreeMap<usize, usize>,
     pub hyperedge: BTreeMap<usize, i64>,
+    /// Hand-annotated hyperedges by id.
+    pub hyperedges: BTreeMap<i64, ManualHyperedge>,
     pub roots: BTreeSet<i64>,
     pub added: Vec<AddedEdge>,
     pub notes: BTreeMap<Target, String>,
@@ -231,6 +244,11 @@ impl Annotations {
             }
             Op::SetDuplicateOf(e, k) => Op::SetDuplicateOf(e, set(&mut self.duplicate_of, e, k)),
             Op::SetHyperedge(e, h) => Op::SetHyperedge(e, set(&mut self.hyperedge, e, h)),
+            Op::SetManualHyperedges(changes) => {
+                let mut was: Vec<_> = changes.into_iter().map(|(id, h)| (id, set(&mut self.hyperedges, id, h))).collect();
+                was.reverse();
+                Op::SetManualHyperedges(was)
+            }
             Op::SetRoot(n, v) => {
                 let was = self.roots.contains(&n);
                 if v { self.roots.insert(n) } else { self.roots.remove(&n) };
@@ -338,6 +356,7 @@ impl Annotations {
         self.excluded.is_empty()
             && self.duplicate_of.is_empty()
             && self.hyperedge.is_empty()
+            && self.hyperedges.is_empty()
             && self.roots.is_empty()
             && self.added.is_empty()
             && self.notes.is_empty()
@@ -440,6 +459,15 @@ mod tests {
         assert!(a.excluded.contains(&5));
         a.edit(Op::SetRoot(3, true)); // a new edit clears redo
         assert!(!a.redo());
+
+        // a batch of hyperedge changes undoes as one edit
+        let one = ManualHyperedge { nodes: vec![1, 2], edges: vec![9], ..Default::default() };
+        a.edit(Op::SetManualHyperedges(vec![(1, Some(one.clone()))]));
+        a.edit(Op::SetManualHyperedges(vec![(1, None), (2, Some(one.clone()))]));
+        assert_eq!(a.hyperedges.keys().collect::<Vec<_>>(), [&2]);
+        assert!(a.undo());
+        assert_eq!(a.hyperedges.get(&1), Some(&one));
+        assert!(!a.hyperedges.contains_key(&2));
     }
 
     #[test]
@@ -448,6 +476,9 @@ mod tests {
         a.edit(Op::SetExcluded(812, true));
         a.edit(Op::SetDuplicateOf(10, Some(11)));
         a.edit(Op::SetHyperedge(4, Some(41)));
+        let main = ManualHyperedge { name: "main".into(), nodes: vec![1, 2, 9188], edges: vec![5, ADDED_EDGE_ID_START], ..Default::default() };
+        let branch = ManualHyperedge { nodes: vec![2, 7], edges: vec![6], parent: Some(1), branch_node: Some(2), ..Default::default() };
+        a.edit(Op::SetManualHyperedges(vec![(1, Some(main)), (2, Some(branch))]));
         a.edit(Op::SetRoot(9188, true));
         a.edit(Op::AddEdge(AddedEdge { id: a.next_added_id(), u: 1, v: 2 }));
         a.edit(Op::SetNote(Target::Edge(812), Some("false bridge".into())));
@@ -485,6 +516,7 @@ mod tests {
         assert_eq!(b.excluded, a.excluded);
         assert_eq!(b.duplicate_of, a.duplicate_of);
         assert_eq!(b.hyperedge, a.hyperedge);
+        assert_eq!(b.hyperedges, a.hyperedges);
         assert_eq!(b.roots, a.roots);
         assert_eq!(b.added, [AddedEdge { id: ADDED_EDGE_ID_START, u: 1, v: 2 }]);
         assert_eq!(b.notes, a.notes);
@@ -495,7 +527,7 @@ mod tests {
         assert_eq!((flow.measurements[0].s_start_um, flow.measurements[0].s_end_um), (12.5, 140.0));
         assert_eq!(flow.video_scale, 1.1458);
         assert_eq!(b.registration.video_scale, Some(1.1458));
-        assert_eq!(b.history.len(), 14);
+        assert_eq!(b.history.len(), 15);
         assert!(!b.dirty);
     }
 

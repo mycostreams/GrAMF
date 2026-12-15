@@ -1,6 +1,7 @@
 mod annotate;
 mod dev_panel;
 mod export_dialog;
+mod hyperedge_tool;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod registration;
@@ -13,7 +14,7 @@ mod picking;
 mod window;
 
 use actions::reveal_in_file_manager;
-use overlays::{detached_overlay, id_labels, tool_overlay, trail_overlay};
+use overlays::{detached_overlay, hyperedge_overlay, id_labels, tool_overlay, trail_overlay};
 
 use crate::annotations::{self, AddedEdge, Annotations, Op};
 use crate::colour::vertex_colours;
