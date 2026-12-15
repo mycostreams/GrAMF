@@ -69,11 +69,11 @@ pub(super) fn hyperedge_overlay(
             let colour = Color32::from_rgba_unmultiplied(r, g, b, if own { 230 } else { 110 });
             let active = own && st.active_hyperedge == Some(id);
             let stroke = Stroke::new(if active { 5.0f32 } else if own { 3.5 } else { 2.0 }, colour);
-            let pieces = super::hyperedge_tool::pieces(store, h);
+            let pieces = super::hyperedge_tool::pieces(store, a, h);
             for (_, pts) in pieces.iter().filter(|(te, _)| *te <= t) {
                 shapes.push(Shape::line(pts.iter().copied().map(to_pt).collect(), stroke));
             }
-            let pos = |n: Option<i64>| n.and_then(|n| store.node_index.get(&n)).map(|&i| store.node_pos[i]);
+            let pos = |n: Option<i64>| a.node_at(store, n?).map(|x| x.0);
             if let Some(base) = pos(h.base()) {
                 let label = if own { format!("M{id}") } else { format!("{}: M{id}", a.author) };
                 texts.push((to_pt(base) + egui::vec2(8.0, -10.0), label, colour));
@@ -160,10 +160,17 @@ pub(super) fn tool_overlay(
             shapes.extend(visible.iter().map(|&n| Shape::circle_filled(to_pt(store.node_pos[n]), 2.0, dot)));
         }
         let at = renderer.screen_to_world(cursor);
-        let hover = store.pick_node(at, NODE_PICK_RADIUS_PX * renderer.um_per_px(), t);
+        let radius = NODE_PICK_RADIUS_PX * renderer.um_per_px();
+        let hover = store.pick_node(at, radius, t);
+        // the Hyperedge tool also picks split nodes
+        let hover_pos = if st.tool == Tool::Hyperedge {
+            super::hyperedge_tool::pick_node(store, &st.own, at, radius, t).and_then(|id| st.own.node_at(store, id)).map(|x| x.0)
+        } else {
+            hover.map(|n| store.node_pos[n])
+        };
         let accent = Color32::from_rgb(60, 210, 230);
-        if let Some(n) = hover {
-            shapes.push(Shape::circle_stroke(to_pt(store.node_pos[n]), 7.0, Stroke::new(2.0, accent)));
+        if let Some(p) = hover_pos {
+            shapes.push(Shape::circle_stroke(to_pt(p), 7.0, Stroke::new(2.0, accent)));
         }
         let trail_end = (st.tool == Tool::Trail)
             .then(|| st.active_trail.as_ref().and_then(|t| st.own.trails.get(t)?.last()))
@@ -177,10 +184,10 @@ pub(super) fn tool_overlay(
         let hyper_tip = (st.tool == Tool::Hyperedge)
             .then(|| st.active_hyperedge.and_then(|h| st.own.hyperedges.get(&h)?.tip()))
             .flatten()
-            .and_then(|id| store.node_index.get(&id).copied());
-        if let Some(tip) = hyper_tip {
-            let from = to_pt(store.node_pos[tip]);
-            let to = hover.map_or(cursor_pt, |n| to_pt(store.node_pos[n]));
+            .and_then(|id| st.own.node_at(store, id));
+        if let Some((tip, _)) = hyper_tip {
+            let from = to_pt(tip);
+            let to = hover_pos.map_or(cursor_pt, to_pt);
             shapes.extend(Shape::dashed_line(&[from, to], Stroke::new(2.0f32, Color32::WHITE), 6.0, 4.0));
         }
         if let (Tool::AddEdge, Some(first)) = (st.tool, st.first) {

@@ -154,7 +154,10 @@ the author's other hyperedges are used. Enter or Esc finishes. Starting on a nod
 the author's hyperedges passes through records that one as the parent. The inspector extends,
 trims, reverses, joins (at the tip), splits (select an interior node), renames, sets the parent
 of and deletes a hyperedge, each as one undoable edit; a pipeline hyperedge that forms one chain
-can be copied as a starting point. The Annotations panel lists them and shows how much of the
+can be copied as a starting point. An edge with T-junction split nodes is routed piece by piece
+(each step keeps the edge's id, its nodes name the piece) and split nodes can be clicked; the edge
+as a whole still belongs to one hyperedge. Starting a branch at a split node on a hyperedge traced
+before the bridge adds that node to it. A bridge one of the hyperedges uses cannot be removed. The Annotations panel lists them and shows how much of the
 visible network length they cover.
 
 ## 6. Feature map

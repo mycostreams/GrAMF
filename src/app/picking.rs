@@ -57,7 +57,7 @@ impl App {
                 ui::Selection::Hyperedge(h) => store.hyperedge_edges(*h).into_iter().for_each(|e| pts.extend(arc(e))),
                 ui::Selection::Manual(id) => {
                     let h = self.annot.as_ref()?.own.hyperedges.get(id)?;
-                    pts.extend(super::hyperedge_tool::polyline(store, h));
+                    pts.extend(super::hyperedge_tool::polyline(store, &self.annot.as_ref()?.own, h));
                 }
                 ui::Selection::Added(id) => added.iter().filter(|a| a.id == *id).for_each(|a| pts.extend([a.a, a.b])),
                 ui::Selection::Box => self.boxed.iter().for_each(|&e| pts.extend(arc(e))),
@@ -201,8 +201,8 @@ impl App {
                     Some(ui::Selection::Added(a.id))
                 })
             }
-            Tool::Hyperedge => match node() {
-                Some(n) => match super::hyperedge_tool::click_node(store, &st.own, st.active_hyperedge, store.node_ids[n], t) {
+            Tool::Hyperedge => match super::hyperedge_tool::pick_node(store, &st.own, at, node_radius, t) {
+                Some(n) => match super::hyperedge_tool::click_node(store, &st.own, st.active_hyperedge, n, t) {
                     Ok((edit, id)) => {
                         op = edit;
                         st.active_hyperedge = Some(id);

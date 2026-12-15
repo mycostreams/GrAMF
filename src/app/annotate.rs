@@ -114,7 +114,9 @@ impl AnnotationState {
     /// Pipeline edges of the user's hand-annotated hyperedge `id`.
     pub fn manual_edges(&self, id: i64) -> Vec<usize> {
         let added = crate::annotations::ADDED_EDGE_ID_START;
-        self.own.hyperedges.get(&id).map_or(vec![], |h| h.edges.iter().filter(|&&e| e < added).map(|&e| e as usize).collect())
+        // a split edge can be in the path once per piece
+        let ids: std::collections::BTreeSet<i64> = self.own.hyperedges.get(&id).into_iter().flat_map(|h| h.edges.iter().copied()).collect();
+        ids.into_iter().filter(|&e| e < added).map(|e| e as usize).collect()
     }
 
     /// Makes `id` the hyperedge the Hyperedge tool extends, finishing the one before.
@@ -317,7 +319,7 @@ fn hyperedges_section(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store
             .on_hover_text("pipeline edges that have appeared, excluding excluded and duplicate edges");
         egui::ScrollArea::vertical().max_height(180.0).id_salt("hyperedge_list").show(ui, |ui| {
             for (&id, h) in &st.own.hyperedges {
-                let length: f32 = h.edges.iter().map(|&e| super::hyperedge_tool::edge_length(store, &st.own, e)).sum();
+                let length: f32 = super::hyperedge_tool::length(store, &st.own, h);
                 let mut text = format!("M{id}");
                 if !h.name.is_empty() {
                     text += &format!(" {}", h.name);

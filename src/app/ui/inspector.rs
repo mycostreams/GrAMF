@@ -139,9 +139,17 @@ pub(super) fn inspector(
                 });
             }
             if let Some(a) = mine {
-                if ui.button("Remove").clicked() {
+                let split = st.own.t_junction_of(&a);
+                let changes = st.own.unbridge_changes(a.id, split.map(|n| n.id));
+                let mut button = ui.add_enabled(changes.is_ok(), egui::Button::new("Remove"));
+                if let Err(h) = changes {
+                    button = button.on_disabled_hover_text(format!("your hyperedge M{h} uses it: shorten or delete that first"));
+                }
+                if button.clicked() {
+                    // hyperedges running past the split node lose it first
+                    ops.extend(changes.ok().filter(|c| !c.is_empty()).map(Op::SetManualHyperedges));
                     // a bridge goes together with its split node
-                    ops.push(match st.own.t_junction_of(&a) {
+                    ops.push(match split {
                         Some(n) => Op::RemoveTJunction(n, a),
                         None => Op::RemoveAddedEdge(a),
                     });
@@ -197,14 +205,13 @@ fn manual_hyperedge(
     ops: &mut Vec<Op>,
 ) {
     use crate::annotations::{ManualHyperedge, delete_changes, join_changes};
-    let tool = super::super::hyperedge_tool::edge_length;
     ui.strong(format!("Your hyperedge M{id}"));
     let Some(h) = st.own.hyperedges.get(&id).cloned() else {
         ui.label(egui::RichText::new("deleted").weak());
         return;
     };
     let set = |changes: Vec<(i64, Option<ManualHyperedge>)>| Op::SetManualHyperedges(changes);
-    let length: f32 = h.edges.iter().map(|&e| tool(store, &st.own, e)).sum();
+    let length = super::super::hyperedge_tool::length(store, &st.own, &h);
     let first = h
         .edges
         .iter()

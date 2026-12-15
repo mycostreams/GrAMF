@@ -49,6 +49,14 @@ fn turn(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] * b[0] + a[1] * b[1]).clamp(-1.0, 1.0).acos()
 }
 
+impl RouteEdge {
+    /// A straight (added) edge `id` between nodes `u` at `p` and `v` at `q`.
+    pub fn straight(id: i64, (u, p): (i64, [f32; 2]), (v, q): (i64, [f32; 2])) -> Self {
+        let d = unit([q[0] - p[0], q[1] - p[1]]);
+        Self { id, u, v, length_um: (q[0] - p[0]).hypot(q[1] - p[1]), dir_u: d, dir_v: [-d[0], -d[1]] }
+    }
+}
+
 impl Store {
     /// Pipeline edge `e` as a [`RouteEdge`], its end directions taken from its arc.
     pub fn route_edge(&self, e: usize) -> RouteEdge {
@@ -59,12 +67,12 @@ impl Store {
         RouteEdge { id: e as i64, u, v, length_um: self.edge_length_um[e], dir_u, dir_v }
     }
 
-    /// A straight added edge `id` between nodes `u` and `v`; `None` when a node is unknown.
-    pub fn straight_route_edge(&self, id: i64, u: i64, v: i64) -> Option<RouteEdge> {
-        let pos = |n: &i64| self.node_index.get(n).map(|&i| self.node_pos[i]);
-        let (p, q) = (pos(&u)?, pos(&v)?);
-        let d = unit([q[0] - p[0], q[1] - p[1]]);
-        Some(RouteEdge { id, u, v, length_um: (q[0] - p[0]).hypot(q[1] - p[1]), dir_u: d, dir_v: [-d[0], -d[1]] })
+    /// The stretch of pipeline edge `e` from node `u` at `s_u` to node `v` at `s_v` (µm along
+    /// the stored arc, either way round) as a [`RouteEdge`] with the edge's own id.
+    pub fn route_piece(&self, e: usize, (u, s_u): (i64, f32), (v, s_v): (i64, f32)) -> RouteEdge {
+        let arc = self.sub_arc(e, s_u, s_v);
+        let (dir_u, dir_v) = (leaving(&mut arc.iter().copied()), leaving(&mut arc.iter().rev().copied()));
+        RouteEdge { id: e as i64, u, v, length_um: (s_v - s_u).abs(), dir_u, dir_v }
     }
 }
 
@@ -157,8 +165,7 @@ mod tests {
     use super::*;
 
     fn e(id: i64, u: i64, v: i64, p: [f32; 2], q: [f32; 2]) -> RouteEdge {
-        let d = unit([q[0] - p[0], q[1] - p[1]]);
-        RouteEdge { id, u, v, length_um: (q[0] - p[0]).hypot(q[1] - p[1]), dir_u: d, dir_v: [-d[0], -d[1]] }
+        RouteEdge::straight(id, (u, p), (v, q))
     }
 
     #[test]
