@@ -16,15 +16,16 @@ pub enum Tool {
     Root,
     AddEdge,
     Trail,
+    Hyperedge,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 7] =
-        [Tool::Select, Tool::BoxSelect, Tool::Exclude, Tool::Merge, Tool::Root, Tool::AddEdge, Tool::Trail];
+    pub const ALL: [Tool; 8] =
+        [Tool::Select, Tool::BoxSelect, Tool::Exclude, Tool::Merge, Tool::Root, Tool::AddEdge, Tool::Trail, Tool::Hyperedge];
 
     /// Tools that act on nodes: nodes are drawn and the one under the cursor highlighted.
     pub fn needs_nodes(self) -> bool {
-        matches!(self, Tool::Root | Tool::AddEdge | Tool::Trail)
+        matches!(self, Tool::Root | Tool::AddEdge | Tool::Trail | Tool::Hyperedge)
     }
 
     fn name(self) -> &'static str {
@@ -36,6 +37,7 @@ impl Tool {
             Tool::Root => "Root",
             Tool::AddEdge => "Add edge",
             Tool::Trail => "Trail",
+            Tool::Hyperedge => "Hyperedge",
         }
     }
 
@@ -48,6 +50,7 @@ impl Tool {
             Tool::Root => egui::Key::R,
             Tool::AddEdge => egui::Key::E,
             Tool::Trail => egui::Key::T,
+            Tool::Hyperedge => egui::Key::H,
         }
     }
 
@@ -60,6 +63,7 @@ impl Tool {
             Tool::Root => "click a node to toggle root",
             Tool::AddEdge => "click two nodes to connect them, or a node and then a point on an edge to bridge onto it (T-junction)",
             Tool::Trail => "click nodes to add waypoints to the active trail; it follows the shortest path",
+            Tool::Hyperedge => "click a hypha's base node, then nodes along it; it follows the straightest path",
         }
     }
 }
@@ -76,11 +80,16 @@ pub struct AnnotationState {
     pub tool: Tool,
     /// First click of a two-click tool: the duplicate edge (Merge) or a node row (Add edge).
     pub first: Option<usize>,
-    /// Text being edited in the inspector, for this target: (note, hyperedge override).
-    pub fields: Option<(Target, String, String)>,
+    /// Note text being edited in the inspector, for this target.
+    pub fields: Option<(Target, String)>,
     /// The trail the Trail tool adds waypoints to, and the name field for a new one.
     pub active_trail: Option<String>,
     pub new_trail_name: String,
+    /// The hand-annotated hyperedge the Hyperedge tool extends, and why its last click did nothing.
+    pub active_hyperedge: Option<i64>,
+    pub hyperedge_msg: Option<String>,
+    /// Name being edited in the inspector, for this hyperedge.
+    pub hyperedge_name: Option<(i64, String)>,
 }
 
 impl AnnotationState {
@@ -96,7 +105,37 @@ impl AnnotationState {
             fields: None,
             active_trail: None,
             new_trail_name: String::new(),
+            active_hyperedge: None,
+            hyperedge_msg: None,
+            hyperedge_name: None,
         }
+    }
+
+    /// Pipeline edges of the user's hand-annotated hyperedge `id`.
+    pub fn manual_edges(&self, id: i64) -> Vec<usize> {
+        let added = crate::annotations::ADDED_EDGE_ID_START;
+        self.own.hyperedges.get(&id).map_or(vec![], |h| h.edges.iter().filter(|&&e| e < added).map(|&e| e as usize).collect())
+    }
+
+    /// Makes `id` the hyperedge the Hyperedge tool extends, finishing the one before.
+    pub fn activate_hyperedge(&mut self, id: i64) {
+        if self.active_hyperedge != Some(id) {
+            self.finish_hyperedge();
+        }
+        self.active_hyperedge = Some(id);
+        self.hyperedge_msg = None;
+    }
+
+    /// Stops extending the active hyperedge; one that never got an edge is removed.
+    pub fn finish_hyperedge(&mut self) -> bool {
+        self.hyperedge_msg = None;
+        let Some(id) = self.active_hyperedge.take() else {
+            return false;
+        };
+        if self.own.hyperedges.get(&id).is_some_and(|h| h.edges.is_empty()) {
+            self.own.edit(Op::SetManualHyperedges(crate::annotations::delete_changes(&self.own.hyperedges, id)));
+        }
+        true
     }
 }
 
@@ -113,6 +152,11 @@ pub fn toolbar(ui: &mut egui::Ui, st: &mut AnnotationState) {
         let hint = match (st.tool, st.first) {
             (Tool::Merge, Some(e)) => format!("edge {e} duplicates which edge? (Esc cancels)"),
             (Tool::AddEdge, Some(_)) => "click the second node, or a point on an edge to split it there (Esc cancels)".into(),
+            (Tool::Hyperedge, _) => match (&st.hyperedge_msg, st.active_hyperedge) {
+                (Some(msg), _) => msg.clone(),
+                (None, Some(id)) => format!("click nodes to extend M{id} at its tip (Enter or Esc finishes)"),
+                (None, None) => Tool::Hyperedge.help().into(),
+            },
             (Tool::Trail, _) => match &st.active_trail {
                 Some(name) => format!("click nodes to extend \"{name}\""),
                 None => "click a node to start a new trail".into(),
@@ -152,12 +196,14 @@ fn shortcut_label(ui: &egui::Ui, tool: Tool) -> egui::text::LayoutJob {
 pub enum PanelAction {
     Ops(Vec<Op>),
     OpenSettings,
+    /// Select a hand-annotated hyperedge.
+    SelectHyperedge(i64),
     None,
 }
 
 /// The Annotations section of the left panel.
 /// `unreachable` names the user's trails whose waypoints have no connecting path.
-pub fn panel(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store, unreachable: &[String]) -> PanelAction {
+pub fn panel(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store, unreachable: &[String], time: f32) -> PanelAction {
     let mut action = PanelAction::None;
     egui::CollapsingHeader::new("Annotations").default_open(true).show(ui, |ui| {
         let stale = |a: &Annotations| !a.fingerprint.is_empty() && a.fingerprint != store.fingerprint;
@@ -191,6 +237,7 @@ pub fn panel(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store, unreach
         );
 
         trails_section(ui, st, store, unreachable, &mut action);
+        hyperedges_section(ui, st, store, time, &mut action);
 
         if !store.root_nodes.is_empty() && st.own.roots.is_empty() {
             let label = format!("Import {} roots from store", store.root_nodes.len());
@@ -260,6 +307,46 @@ fn trails_section(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store, un
     });
 }
 
+/// The user's hand-annotated hyperedges: how much of the network they cover, and a list to
+/// pick one from (picking makes it the one the Hyperedge tool extends).
+fn hyperedges_section(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store, time: f32, action: &mut PanelAction) {
+    egui::CollapsingHeader::new(format!("Hyperedges ({})", st.own.hyperedges.len())).default_open(true).show(ui, |ui| {
+        let (total, assigned) = super::hyperedge_tool::coverage(store, &st.own, time);
+        let pct = if total > 0.0 { 100.0 * assigned / total } else { 0.0 };
+        ui.label(egui::RichText::new(format!("{:.1} of {:.1} mm assigned ({pct:.0}%) at this time", assigned / 1000.0, total / 1000.0)).weak().small())
+            .on_hover_text("pipeline edges that have appeared, excluding excluded and duplicate edges");
+        egui::ScrollArea::vertical().max_height(180.0).id_salt("hyperedge_list").show(ui, |ui| {
+            for (&id, h) in &st.own.hyperedges {
+                let length: f32 = h.edges.iter().map(|&e| super::hyperedge_tool::edge_length(store, &st.own, e)).sum();
+                let mut text = format!("M{id}");
+                if !h.name.is_empty() {
+                    text += &format!(" {}", h.name);
+                }
+                text += &format!(" · {} edges · {:.0} µm", h.edges.len(), length);
+                if let Some(p) = h.parent {
+                    text += &format!(" · branch of M{p}");
+                }
+                let [r, g, b, _] = crate::colour::id_colour(id).map(|c| (c * 255.0) as u8);
+                ui.horizontal(|ui| {
+                    ui.colored_label(Color32::from_rgb(r, g, b), "■");
+                    if ui.selectable_label(st.active_hyperedge == Some(id), text).clicked() {
+                        *action = PanelAction::SelectHyperedge(id);
+                    }
+                });
+            }
+        });
+        ui.horizontal(|ui| {
+            if ui.small_button("New").on_hover_text("then click the hypha's base node").clicked() {
+                st.finish_hyperedge();
+                st.tool = Tool::Hyperedge;
+            }
+            if st.active_hyperedge.is_some() && ui.small_button("Done").on_hover_text("stop extending (Enter)").clicked() {
+                st.finish_hyperedge();
+            }
+        });
+    });
+}
+
 const STALE_HELP: &str = "made against a different backbone_fingerprint: the store was rebuilt, \
 so edge ids may no longer mean the same edges";
 
@@ -292,18 +379,14 @@ fn facts(a: &Annotations, target: Target) -> Vec<String> {
 
 /// The annotation part of the inspector for an edge or node: edit fields for the user's own
 /// file, then what other authors recorded.
-pub fn inspector_section(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store, target: Target) -> Vec<Op> {
+pub fn inspector_section(ui: &mut egui::Ui, st: &mut AnnotationState, target: Target) -> Vec<Op> {
     let mut ops = vec![];
     let own = &st.own;
     if st.fields.as_ref().map(|f| f.0) != Some(target) {
         let note = own.notes.get(&target).cloned().unwrap_or_default();
-        let hyper = match target {
-            Target::Edge(e) => own.hyperedge.get(&e).map_or(String::new(), i64::to_string),
-            Target::Node(_) => String::new(),
-        };
-        st.fields = Some((target, note, hyper));
+        st.fields = Some((target, note));
     }
-    let (_, note, hyper) = st.fields.as_mut().expect("set above");
+    let (_, note) = st.fields.as_mut().expect("set above");
 
     ui.separator();
     ui.strong(format!("Your annotations ({})", st.author));
@@ -321,22 +404,16 @@ pub fn inspector_section(ui: &mut egui::Ui, st: &mut AnnotationState, store: &St
                     }
                 });
             }
-            ui.horizontal(|ui| {
-                ui.label("hyperedge");
-                let field = ui.add(
-                    egui::TextEdit::singleline(hyper)
-                        .desired_width(70.0)
-                        .hint_text(store.hyperedge[e].to_string()),
-                );
-                if field.lost_focus() {
-                    let value = hyper.trim().parse::<i64>().ok();
-                    if value != own.hyperedge.get(&e).copied() {
-                        ops.push(Op::SetHyperedge(e, value));
+            // The old per-edge id override, superseded by hand-annotated hyperedges (Hyperedge
+            // tool); still shown so an existing one can be cleared.
+            if let Some(&h) = own.hyperedge.get(&e) {
+                ui.horizontal(|ui| {
+                    ui.label(format!("hyperedge id override {h}"));
+                    if ui.small_button("clear").clicked() {
+                        ops.push(Op::SetHyperedge(e, None));
                     }
-                }
-            })
-            .response
-            .on_hover_text("override the pipeline's hyperedge id; empty = no override");
+                });
+            }
         }
         Target::Node(n) => {
             let mut root = own.roots.contains(&n);

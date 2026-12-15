@@ -314,6 +314,9 @@ impl ApplicationHandler for App {
                     let (trail_shapes, texts) = trail_overlay(store, st, &self.trail_routes, renderer, ppp);
                     overlay.extend(trail_shapes);
                     map_texts = texts;
+                    let (hyper_shapes, hyper_texts) = hyperedge_overlay(store, st, renderer, ppp);
+                    overlay.extend(hyper_shapes);
+                    map_texts.extend(hyper_texts);
                     overlay.extend(tool_overlay(store, st, renderer, ppp, cursor, self.box_start));
                 }
                 let unreachable_trails: Vec<String> = self
@@ -444,7 +447,8 @@ impl ApplicationHandler for App {
 
         if escape {
             self.box_start = None;
-            let cancelled_step = self.annot.as_mut().and_then(|a| a.first.take()).is_some();
+            let cancelled_step = self.annot.as_mut().and_then(|a| a.first.take()).is_some()
+                || self.annot.as_mut().is_some_and(|a| a.finish_hyperedge());
             if !cancelled_step {
                 self.select(None);
             }

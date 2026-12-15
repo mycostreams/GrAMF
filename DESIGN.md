@@ -76,7 +76,7 @@ Unknown datasets or newer schema versions are shown in the inspector, never refu
   |---|---|
   | `/excluded` | `edge_id` |
   | `/duplicate_of` | `edge_id`, `of_edge_id` (consumers drop `edge_id`) |
-  | `/hyperedge_overrides` | `edge_id`, `hyperedge` |
+  | `/hyperedge_overrides` | `edge_id`, `hyperedge` (superseded by `/hyperedges`; existing ones can only be cleared) |
   | `/roots` | `node_id` |
   | `/added_edges` | `id` (from 1 000 000), `u`, `v` (node ids, `v` may be a split node; straight, no time/width) |
   | `/split_nodes` | `id` (from 1 000 000 000), `edge_id`, `s_um` (µm along the stored arc); only when there are any |
@@ -92,6 +92,12 @@ Unknown datasets or newer schema versions are shown in the inspector, never refu
   file; `/flow_*` import comes with the video-registration workflow (v2).
 - Author name, registry folder and session gap: Settings window, stored in `~/.gramf/settings`
   (`key = value`; the older `~/.gramf/author` is read once). `GRAMF_REGISTRY` still overrides.
+- `/hyperedges` (hand-annotated, 2026-12-15): `id` (from 1, per file; unrelated to the store's
+  `/hyperedges` ids, shown as `M<id>`), `name`, `parent` + `branch_node` (`-1` = none),
+  `node_offsets` + `nodes` and `edge_offsets` + `edges` (CSR, base to tip; edges are pipeline
+  `edge_id`s or added-edge ids). One hyperedge = one hypha (a "way"); each edge belongs to at
+  most one; a branch stops at its branch node and names its parent. Not published to the store:
+  ground truth for scoring automatic hyperedges / PySkelWays ways. See §5b.
 - `/trails`: `name`, `waypoint_offsets` + `waypoints` (what the user clicked), `node_offsets` +
   `nodes` (the routed path, written at save for readers that cannot route).
 
@@ -129,10 +135,27 @@ folder inside the folder the user picks, so nothing is overwritten.
 - `edge_widths_t.csv` — long format from `/edge_width_timesteps`
 - `timepoints.csv` — `index, utc, h_inoc, h_cross, quality_weight`
 - `hyperedges.csv` — `id, n_edges, total_length_um, t_first_min`
+- `manual_hyperedges.csv` — `manual_hyperedge, name, n_edges, total_length_um, t_first_min,
+  base_node, tip_node, parent, branch_node`; `manual_hyperedge_edges.csv` — `manual_hyperedge,
+  order, edge_id, source, from_node, to_node, direction, length_um`; `edges.csv` gains
+  `manual_hyperedge`.
 - optional geometry (GeoJSON) for QGIS/shapely users
 
 Computed properties (growth rates, branch angles, network summaries) are future items,
 decided one by one.
+
+## 5b. Hand-annotated hyperedges
+
+Hyperedge tool (H): click a hypha's base node, then nodes further along it. Each leg follows the
+straightest free path: cost = length + 100 µm per radian of turning (direction at an edge end
+measured over its first 30 µm), so the route stays on the hypha through junctions. Only edges
+that have appeared by the current timepoint, are not excluded / duplicates and are in none of
+the author's other hyperedges are used. Enter or Esc finishes. Starting on a node that one of
+the author's hyperedges passes through records that one as the parent. The inspector extends,
+trims, reverses, joins (at the tip), splits (select an interior node), renames, sets the parent
+of and deletes a hyperedge, each as one undoable edit; a pipeline hyperedge that forms one chain
+can be copied as a starting point. The Annotations panel lists them and shows how much of the
+visible network length they cover.
 
 ## 6. Feature map
 
