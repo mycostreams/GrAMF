@@ -5,18 +5,22 @@
 //! - `Lmax_<store>.csv` (`dag_Lmax.py`): half the edge plus the longest growth-DAG path beyond it
 //!   (`L_max`), and the same to a growing apical tip only (`L_max_apical`), µm.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-/// `S_dag.csv`, else `S_dag_<store folder name>.csv`: per edge `[S_dag, S_e]`.
-pub fn read_s_sidecar(store_path: &Path, edge_by_nodes: &HashMap<(i64, i64), usize>, n_edges: usize) -> Option<Vec<[f32; 2]>> {
+/// Node pairs, lower id first.
+pub type NodePairs = HashSet<(i64, i64)>;
+
+/// `S_dag.csv`, else `S_dag_<store folder name>.csv`: per edge `[S_dag, S_e]`, and the rows that
+/// are no store edge (the added edges S was computed with).
+pub fn read_s_sidecar(store_path: &Path, edge_by_nodes: &HashMap<(i64, i64), usize>, n_edges: usize) -> Option<(Vec<[f32; 2]>, NodePairs)> {
     read_sidecar(store_path, "S_dag", ["S_dag", "S_e"], edge_by_nodes, n_edges)
 }
 
 /// `Lmax.csv`, else `Lmax_<store folder name>.csv`: per edge `[L_max, L_max_apical]`. An edge with
 /// no growing tip beyond it has `L_max_apical` = -inf in the file, read as NaN here.
 pub fn read_lmax_sidecar(store_path: &Path, edge_by_nodes: &HashMap<(i64, i64), usize>, n_edges: usize) -> Option<Vec<[f32; 2]>> {
-    read_sidecar(store_path, "Lmax", ["L_max", "L_max_apical"], edge_by_nodes, n_edges)
+    read_sidecar(store_path, "Lmax", ["L_max", "L_max_apical"], edge_by_nodes, n_edges).map(|(l, _)| l)
 }
 
 /// The sidecar `<stem>.csv` or `<stem>_<store folder name>.csv` next to `store_path`, columns
@@ -28,7 +32,7 @@ fn read_sidecar(
     cols: [&str; 2],
     edge_by_nodes: &HashMap<(i64, i64), usize>,
     n_edges: usize,
-) -> Option<Vec<[f32; 2]>> {
+) -> Option<(Vec<[f32; 2]>, NodePairs)> {
     let dir = store_path.parent()?;
     let named = format!("{stem}_{}.csv", dir.file_name()?.to_string_lossy());
     let path = [dir.join(format!("{stem}.csv")), dir.join(named)].into_iter().find(|p| p.is_file())?;
@@ -36,11 +40,11 @@ fn read_sidecar(
         .map_err(|e| e.to_string())
         .and_then(|text| parse_edge_csv(&text, cols, edge_by_nodes, n_edges));
     match parsed {
-        Ok((s, unmatched)) => {
-            if unmatched > 0 {
-                log::warn!("{}: {unmatched} rows match no store edge", path.display());
+        Ok((s, others)) => {
+            if !others.is_empty() {
+                log::info!("{}: {} rows are no store edge (added edges)", path.display(), others.len());
             }
-            Some(s)
+            Some((s, others))
         }
         Err(e) => {
             log::warn!("{}: {e}", path.display());
@@ -50,13 +54,14 @@ fn read_sidecar(
 }
 
 /// Columns `u`, `v` (store node ids, either order), `cols[0]` and optionally `cols[1]`.
-/// Returns the per-edge table (non-finite values as NaN) and the number of rows matching no edge.
+/// Returns the per-edge table (non-finite values as NaN) and the node pairs of the rows matching
+/// no edge.
 fn parse_edge_csv(
     text: &str,
     cols: [&str; 2],
     edge_by_nodes: &HashMap<(i64, i64), usize>,
     n_edges: usize,
-) -> Result<(Vec<[f32; 2]>, usize), String> {
+) -> Result<(Vec<[f32; 2]>, NodePairs), String> {
     let mut lines = text.lines();
     let header: Vec<&str> = lines.next().ok_or("empty file")?.split(',').map(str::trim).collect();
     let col = |name: &str| header.iter().position(|h| *h == name);
@@ -66,7 +71,7 @@ fn parse_edge_csv(
     };
     let b = col(cols[1]);
     let mut out = vec![[f32::NAN; 2]; n_edges];
-    let mut unmatched = 0;
+    let mut others = NodePairs::new();
     for line in lines.filter(|l| !l.trim().is_empty()) {
         let f: Vec<&str> = line.split(',').collect();
         let id = |i: usize| f.get(i).and_then(|x| x.trim().parse::<f64>().ok()).map(|x| x as i64);
@@ -77,10 +82,17 @@ fn parse_edge_csv(
         let (Some(p), Some(q)) = (id(u), id(v)) else { return Err(format!("bad row: {line}")) };
         match edge_by_nodes.get(&(p.min(q), p.max(q))) {
             Some(&e) => out[e] = [val(a), b.map_or(f32::NAN, val)],
-            None => unmatched += 1,
+            None => {
+                others.insert((p.min(q), p.max(q)));
+            }
         }
     }
-    Ok((out, unmatched))
+    Ok((out, others))
+}
+
+/// How many of `added` (node pairs of the user's added edges) S was computed without.
+pub fn added_without_s(in_s: &NodePairs, added: impl IntoIterator<Item = (i64, i64)>) -> usize {
+    added.into_iter().filter(|&(u, v)| !in_s.contains(&(u.min(v), u.max(v)))).count()
 }
 
 #[cfg(test)]
@@ -94,7 +106,9 @@ mod tests {
         assert!(s[0][1].is_nan());
         assert_eq!(s[1], [2e5, 7.0]);
         assert!(s[2][0].is_nan());
-        assert_eq!(unmatched, 1);
+        assert_eq!(unmatched, [(8, 9)].into());
+        // 9-8 is in the sidecar either way round; 1-7 was added since
+        assert_eq!(super::added_without_s(&unmatched, [(8, 9), (9, 8), (7, 1)]), 1);
         assert!(super::parse_edge_csv("a,b\n", ["S_dag", "S_e"], &edges, 3).is_err());
     }
 
@@ -103,7 +117,7 @@ mod tests {
         let edges = [((6, 27547), 0), ((27547, 27548), 1)].into_iter().collect();
         let csv = "u,v,L_max,L_max_apical\n6,27547,933.7,-inf\n27548,27547,899.4,120.5\n";
         let (l, unmatched) = super::parse_edge_csv(csv, ["L_max", "L_max_apical"], &edges, 2).unwrap();
-        assert_eq!(unmatched, 0);
+        assert!(unmatched.is_empty());
         assert_eq!(l[0][0], 933.7);
         assert!(l[0][1].is_nan());
         assert_eq!(l[1], [899.4, 120.5]);

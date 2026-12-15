@@ -4,7 +4,7 @@ use super::*;
 
 /// Colour scale with its end values, for the continuous colour-by modes. Clicking the bar
 /// opens a menu of colormaps.
-pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, timeline: Option<&Timeline>) {
+pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, timeline: Option<&Timeline>, own: Option<&Annotations>) {
     let (lo, hi) = match layers.colour_by {
         ColourBy::TFirst => {
             let last = timeline.map_or(0, |t| t.axis.len().saturating_sub(1));
@@ -102,6 +102,14 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
         ui.small(lo);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.small(hi));
     });
+    if layers.colour_by.s_column().is_some() {
+        let added = own.into_iter().flat_map(|a| &a.added).map(|e| (e.u, e.v));
+        let n = crate::store::s_dag::added_without_s(&store.s_added, added);
+        if n > 0 {
+            ui.label(egui::RichText::new(format!("S is out of date: {n} of your added edges not in it")).small().color(ui.visuals().warn_fg_color))
+                .on_hover_text("S is read from the S_dag CSV next to the store and does not change as you draw. Publish to store, rerun dag_S.py and reopen the store. Edges that appear after the flow session are never in S.");
+        }
+    }
 }
 
 /// Paints the scale left to right into a new `size` rect.
