@@ -8,10 +8,12 @@ mod detached;
 mod grid;
 mod route;
 mod s_dag;
+mod split;
 mod width;
 
 pub use detached::{DETACHED_END_UM, DetachedEnd};
 pub use grid::{SegmentGrid, segment_dist2};
+pub use split::{Piece, point_along, starts_at_node2};
 use grid::{dist2, nearest};
 pub use width::{WidthSegment, WidthTimestep, read_width_segments, read_width_timesteps};
 use width::{mean_widths, width_table};

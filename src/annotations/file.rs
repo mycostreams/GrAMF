@@ -56,6 +56,15 @@ fn write_file(a: &Annotations, path: &Path, trail_paths: &BTreeMap<String, Vec<i
     ints(&g, "u", &a.added.iter().map(|e| e.u).collect::<Vec<_>>())?;
     ints(&g, "v", &a.added.iter().map(|e| e.v).collect::<Vec<_>>())?;
 
+    // T-junction split nodes: s_um is along the edge's stored /arcs_points (see SplitNode)
+    if !a.splits.is_empty() {
+        let g = f.create_group("split_nodes")?;
+        ints(&g, "id", &a.splits.iter().map(|n| n.id).collect::<Vec<_>>())?;
+        ints(&g, "edge_id", &a.splits.iter().map(|n| n.edge_id as i64).collect::<Vec<_>>())?;
+        let s: Vec<f64> = a.splits.iter().map(|n| n.s_um as f64).collect();
+        g.new_dataset_builder().with_data(&s[..]).create("s_um")?;
+    }
+
     let g = f.create_group("notes")?;
     let (kind, id): (Vec<String>, Vec<i64>) = a
         .notes
@@ -244,6 +253,11 @@ fn read_file(path: &Path) -> hdf5_metno::Result<Annotations> {
     a.roots = ints("roots/node_id")?.into_iter().collect();
     let (ids, us, vs) = (ints("added_edges/id")?, ints("added_edges/u")?, ints("added_edges/v")?);
     a.added = (0..ids.len()).map(|i| AddedEdge { id: ids[i], u: us[i], v: vs[i] }).collect();
+    if f.group("split_nodes").is_ok() {
+        let (ids, edges) = (ints("split_nodes/id")?, ints("split_nodes/edge_id")?);
+        let s = f.dataset("split_nodes/s_um")?.read_raw::<f64>()?;
+        a.splits = (0..ids.len()).map(|i| SplitNode { id: ids[i], edge_id: idx(edges[i]), s_um: s[i] as f32 }).collect();
+    }
     a.notes = strs("notes/kind")?
         .into_iter()
         .zip(ints("notes/id")?)

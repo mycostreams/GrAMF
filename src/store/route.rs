@@ -56,17 +56,30 @@ impl Store {
         Some(path)
     }
 
-    /// Geometry of a node path: each step follows its edge's arc (straight when the step is
-    /// an added edge or unknown).
-    pub fn path_polyline(&self, nodes: &[i64]) -> Vec<[f32; 2]> {
-        let pos = |id: &i64| self.node_index.get(id).map(|&n| self.node_pos[n]);
+    /// Geometry of a node path: each step follows its edge's arc, or the stretch of a split
+    /// edge's arc when it is one of `pieces` (straight when the step is an added edge or unknown).
+    pub fn path_polyline(&self, nodes: &[i64], pieces: &[super::Piece]) -> Vec<[f32; 2]> {
+        // a store node, or a split node: its point on the arc it splits
+        let pos = |id: &i64| {
+            self.node_index.get(id).map(|&n| self.node_pos[n]).or_else(|| {
+                let (p, s) = pieces.iter().find_map(|p| if p.a == *id { Some((p, p.s_a)) } else if p.b == *id { Some((p, p.s_b)) } else { None })?;
+                self.point_at_s(p.edge, s)
+            })
+        };
         let mut out: Vec<[f32; 2]> = nodes.first().and_then(pos).into_iter().collect();
         for step in nodes.windows(2) {
             let (a, b) = (step[0], step[1]);
+            if let Some(p) = pieces.iter().find(|p| (p.a, p.b) == (a, b) || (p.b, p.a) == (a, b)) {
+                let (s0, s1) = if p.a == a { (p.s_a, p.s_b) } else { (p.s_b, p.s_a) };
+                let arc = self.sub_arc(p.edge, s0, s1);
+                out.extend(arc.into_iter().skip(1));
+                continue;
+            }
             match self.edge_by_nodes.get(&(a.min(b), a.max(b))) {
                 Some(&e) => {
                     let arc = &self.arcs.points[self.arcs.offsets[e]..self.arcs.offsets[e + 1]];
-                    if self.edge_nodes[e][0] == a {
+                    // the arc's stored order, not /edges' node order, says which end is first
+                    if self.arc_end_nodes(e).is_some_and(|[start, _]| start == a) {
                         out.extend(arc.iter().skip(1));
                     } else {
                         out.extend(arc.iter().rev().skip(1));

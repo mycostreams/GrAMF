@@ -58,7 +58,7 @@ impl Tool {
             Tool::Exclude => "click an edge to toggle excluded",
             Tool::Merge => "click the duplicate edge, then the edge it duplicates",
             Tool::Root => "click a node to toggle root",
-            Tool::AddEdge => "click two nodes to connect them",
+            Tool::AddEdge => "click two nodes to connect them, or a node and then a point on an edge to bridge onto it (T-junction)",
             Tool::Trail => "click nodes to add waypoints to the active trail; it follows the shortest path",
         }
     }
@@ -112,7 +112,7 @@ pub fn toolbar(ui: &mut egui::Ui, st: &mut AnnotationState) {
         ui.separator();
         let hint = match (st.tool, st.first) {
             (Tool::Merge, Some(e)) => format!("edge {e} duplicates which edge? (Esc cancels)"),
-            (Tool::AddEdge, Some(_)) => "click the second node (Esc cancels)".into(),
+            (Tool::AddEdge, Some(_)) => "click the second node, or a point on an edge to split it there (Esc cancels)".into(),
             (Tool::Trail, _) => match &st.active_trail {
                 Some(name) => format!("click nodes to extend \"{name}\""),
                 None => "click a node to start a new trail".into(),
@@ -381,9 +381,8 @@ pub fn overlay(
     let mut shapes = vec![];
     let layers = std::iter::once((&st.own, st.own_visible, 255u8))
         .chain(st.others.iter().map(|(a, v)| (a, *v, 110)));
-    let node_pos = |id: &i64| store.node_index.get(id).map(|&n| (store.node_pos[n], store.node_t[n]));
-
     for (a, _, alpha) in layers.filter(|l| l.1) {
+        let node_pos = |id: &i64| a.node_at(store, *id);
         let width = if alpha == 255 { 2.5 } else { 1.5 };
         let stroke = |c: Color32| Stroke::new(width, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha));
         let edge_line = |e: usize, c: Color32| -> Option<Shape> {
@@ -399,6 +398,11 @@ pub fn overlay(
                 if tu <= t && tv <= t {
                     let c = if selected_added == Some(added.id) { Color32::WHITE } else { Color32::from_rgb(60, 210, 230) };
                     shapes.extend(Shape::dashed_line(&[to_screen(pu), to_screen(pv)], stroke(c), 6.0, 4.0));
+                    if let Some(n) = a.t_junction_of(added) {
+                        // the split point on the trunk: a ring, so the T reads as a junction
+                        let p = if n.id == added.v { pv } else { pu };
+                        shapes.push(Shape::circle_stroke(to_screen(p), 4.0, stroke(c)));
+                    }
                 }
             }
         }

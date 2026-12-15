@@ -397,12 +397,13 @@ impl App {
                     n => format!(" ({n} on added edges stay in the annotation file)"),
                 };
                 self.status = format!(
-                    "Published to {}: {} measurements{skipped}, {} trails, {} roots, {} added edges; the previous store is kept as {}",
+                    "Published to {}: {} measurements{skipped}, {} trails, {} roots, {} added edges, {} T-junction split nodes; the previous store is kept as {}",
                     path.display(),
                     p.measurements,
                     p.trails,
                     p.roots,
                     p.added_edges,
+                    p.split_nodes,
                     p.backup.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
                 );
             }
@@ -476,21 +477,12 @@ impl App {
         let layers = std::iter::once(&st.own).chain(st.others.iter().map(|(a, _)| a));
         let mut live = std::collections::HashSet::new();
         for a in layers {
-            let pos = |id: &i64| store.node_index.get(id).map(|&n| store.node_pos[n]);
             for (name, waypoints) in &a.trails {
                 let key = (a.author.clone(), name.clone());
                 live.insert(key.clone());
                 let fresh = self.trail_routes.get(&key).is_some_and(|(w, n, _)| w == waypoints && *n == a.added.len());
                 if !fresh {
-                    let extra: Vec<(i64, i64, f32)> = a
-                        .added
-                        .iter()
-                        .filter_map(|e| {
-                            let (p, q) = (pos(&e.u)?, pos(&e.v)?);
-                            Some((e.u, e.v, ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt()))
-                        })
-                        .collect();
-                    let route = store.route(waypoints, &extra);
+                    let route = store.route(waypoints, &a.route_extra(store));
                     self.trail_routes.insert(key, (waypoints.clone(), a.added.len(), route));
                 }
             }
