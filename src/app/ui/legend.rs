@@ -17,18 +17,43 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                 return;
             }
         },
+        ColourBy::LnS | ColourBy::LnSe => {
+            let col = layers.colour_by.s_column().unwrap_or(0);
+            match &store.s_dag {
+                None => {
+                    ui.label(egui::RichText::new("no S_dag.csv next to this store").weak());
+                    return;
+                }
+                Some(s) if !s.iter().any(|r| r[col] > 0.0) => {
+                    ui.label(egui::RichText::new("no S_e in this store's S_dag.csv").weak());
+                    return;
+                }
+                Some(_) => ("≤ 10³ µm²".to_string(), "≥ 10⁷ µm²".to_string()),
+            }
+        }
         _ => return,
     };
     let bar = ui
         .horizontal(|ui| {
             let size = egui::vec2((ui.available_width() - 28.0).clamp(60.0, 160.0), 10.0);
             let bar = colour_bar(ui, layers.scale, size, egui::Sense::click())
-                .on_hover_text(format!("{} — click to change the colormap", layers.scale.cmap.name()))
+                .on_hover_text(if layers.colour_by.s_column().is_some() {
+                    format!("{}, ln S; dashed: v_b knee S0 = 1.4×10⁵ µm²; grey: no S — click to change the colormap", layers.scale.cmap.name())
+                } else {
+                    format!("{} — click to change the colormap", layers.scale.cmap.name())
+                })
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             // ⇄ is only in the bundled monospace font (Hack), so ask for monospace explicitly
             let icon = egui::RichText::new("⇄").monospace();
             if ui.selectable_label(layers.scale.reversed, icon).on_hover_text("reverse the colormap").clicked() {
                 layers.scale.reversed = !layers.scale.reversed;
+            }
+            if layers.colour_by.s_column().is_some() {
+                // v_b knee, dashed white on a dark outline as in S_maps_filmed.py
+                let x = bar.rect.left() + bar.rect.width() * crate::colour::s_unit(crate::colour::S_KNEE_UM2);
+                let line = [egui::pos2(x, bar.rect.top()), egui::pos2(x, bar.rect.bottom())];
+                ui.painter().line_segment(line, egui::Stroke::new(2.5, egui::Color32::BLACK));
+                ui.painter().extend(egui::Shape::dashed_line(&line, egui::Stroke::new(1.2, egui::Color32::WHITE), 2.0, 1.5));
             }
             bar
         })
