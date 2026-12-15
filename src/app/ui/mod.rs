@@ -5,9 +5,11 @@ use super::registration::{self, Registration, Workflow};
 use super::settings_window::{self, SettingsWindow};
 use crate::annotations::{Op, Target};
 use crate::colour::{Cmap, ColourBy, Scale};
+use crate::renderer::{ImageLayer, ImageStyle};
 use crate::store::Store;
 use crate::time::{TimeAxis, TimeUnit};
 
+mod image;
 mod inspector;
 mod legend;
 mod timeline;
@@ -49,6 +51,8 @@ pub struct Layers {
     pub right_open: bool,
     pub node_ids: bool,
     pub hyperedge_ids: bool,
+    /// The registered image under the graph.
+    pub image: ImageStyle,
 }
 
 impl Default for Layers {
@@ -62,6 +66,7 @@ impl Default for Layers {
             right_open: true,
             node_ids: false,
             hyperedge_ids: false,
+            image: ImageStyle::default(),
         }
     }
 }
@@ -101,12 +106,16 @@ pub struct FrameState<'a> {
     pub added_segments: &'a [crate::video::matching::AddedSegment],
     /// The plate's video runs, once their folder is chosen.
     pub reg: Option<&'a mut Registration>,
+    pub image: &'a ImageLayer,
 }
 
 /// What the user asked for this frame; acted on outside the egui closure.
 #[derive(Default)]
 pub struct UiActions {
     pub open: bool,
+    pub open_volume: bool,
+    /// Show this volume of the open sidecar instead.
+    pub volume_index: Option<usize>,
     pub colour_changed: bool,
     pub select: Option<Selection>,
     pub ops: Vec<Op>,
@@ -135,7 +144,7 @@ pub struct UiActions {
 }
 
 pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
-    let FrameState { title, status, timeline, layers, store, selection, labels, mut annot, overlay, confirm, export, dev, update, raw, boxed, reveal, settings_window, unreachable_trails, map_texts, workflow, added_segments, mut reg } =
+    let FrameState { title, status, timeline, layers, store, selection, labels, mut annot, overlay, confirm, export, dev, update, raw, boxed, reveal, settings_window, unreachable_trails, map_texts, workflow, added_segments, mut reg, image } =
         frame;
     let registering = *workflow == Workflow::Registration;
     let mut actions = UiActions::default();
@@ -172,6 +181,9 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             }
         }
     }
+    if image.volume().is_some() && !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::I)) {
+        layers.image.on = !layers.image.on;
+    }
     if confirm {
         if let Some(st) = annot.as_deref() {
             actions.choice = annotate::confirm(ui, &st.author);
@@ -196,6 +208,10 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
                     ui.menu_button("File", |ui| {
                         if ui.button("Open store…").clicked() {
                             actions.open = true;
+                            ui.close();
+                        }
+                        if ui.add_enabled(store.is_some(), egui::Button::new("Open image volume…")).clicked() {
+                            actions.open_volume = true;
                             ui.close();
                         }
                         if ui.add(egui::Button::new("Save annotations").shortcut_text("Ctrl+S")).clicked() {
@@ -317,6 +333,10 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
                 }
             });
         });
+        if store.is_some() {
+            image::section(ui, &mut layers.image, image, timeline, &mut actions);
+            ui.separator();
+        }
         if registering {
             if let Some(store) = store {
                 match registration::left_panel(ui, reg.as_deref_mut(), store, added_segments) {
@@ -381,6 +401,10 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             ui.heading(if registering { "Run" } else { "Inspector" });
         });
         ui.separator();
+        if let Some(v) = image.volume() {
+            image::inspector(ui, v);
+            ui.separator();
+        }
         if registering {
             let unit = timeline.map_or(TimeUnit::Utc, |t| t.unit);
             if let Some(store) = store {
@@ -411,6 +435,15 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
     painter.extend(overlay.iter().cloned());
     for (pos, text, colour) in map_texts {
         painter.text(*pos, egui::Align2::LEFT_BOTTOM, text, egui::FontId::proportional(12.0), *colour);
+    }
+    if layers.image.on && image::missing(image, timeline) {
+        painter.text(
+            map.center_top() + egui::vec2(0.0, 12.0),
+            egui::Align2::CENTER_TOP,
+            image::NO_IMAGE,
+            egui::FontId::proportional(15.0),
+            egui::Color32::YELLOW,
+        );
     }
     if let Some(labels) = labels {
         for (pos, text) in labels {

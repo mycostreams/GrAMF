@@ -114,6 +114,8 @@ impl App {
     /// Applies saved settings: author switch, registry re-lookup, persisted to disk.
     pub(super) fn apply_settings(&mut self, new: crate::settings::Settings) {
         let old = std::mem::replace(&mut self.settings, new);
+        // the window does not edit these, and its copy predates volumes opened while it was open
+        self.settings.volumes = old.volumes.clone();
         if let Some(reg) = self.reg.as_mut() {
             reg.regroup(self.settings.session_gap_minutes);
         }
@@ -165,6 +167,7 @@ impl App {
         let n_timepoints = store.timepoints.len();
         renderer.load_store(&store, &vertex_colours(&store, self.layers.colour_by, self.layers.scale, n_timepoints));
         renderer.set_evidence(&store, &[]);
+        renderer.image.set_volume(None);
         self.selection = None;
         self.dev.reset_store();
         self.raw = None;
@@ -200,6 +203,58 @@ impl App {
         self.reg = None;
         self.store = Some(store);
         self.dev.timings.annotations_ms = ms(started);
+        self.find_volume(path);
+    }
+
+    /// Opens the image volume of a freshly opened store: the one named on the command line, else
+    /// the one the user last chose for this store, else a sidecar beside it (the latter two
+    /// hidden until the user turns the image on).
+    fn find_volume(&mut self, store_path: &Path) {
+        self.layers.image.on = false;
+        if let Some(path) = self.pending_volume.take() {
+            return self.open_volume(&path, 0, true);
+        }
+        let chosen = self.store.as_ref().and_then(|s| self.settings.volumes.get(&s.fingerprint)).cloned();
+        let beside = store_path.with_file_name(crate::volume::FILE_NAME);
+        if let Some(path) = chosen.into_iter().chain([beside]).find(|p| p.exists()) {
+            self.open_volume(&path, 0, false);
+        }
+    }
+
+    /// Opens volume `index` of the sidecar at `path` behind the current store.
+    pub(super) fn open_volume(&mut self, path: &Path, index: usize, show: bool) {
+        let (Some(store), Some(renderer)) = (self.store.as_ref(), self.renderer.as_mut()) else {
+            return;
+        };
+        match crate::volume::ImageVolume::open(path, index, &store.fingerprint, &store.timepoints) {
+            Ok(v) => {
+                renderer.image.set_volume(Some(v));
+                self.layers.image.on = show;
+            }
+            Err(e) => self.status = format!("image volume not opened: {e} ({})", path.display()),
+        }
+    }
+
+    /// Asks for a `volume_registration.json`, opens it, and remembers it for this store.
+    pub(super) fn choose_volume(&mut self) {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Choose the store's volume_registration.json")
+            .add_filter("volume registration", &["json"]);
+        if let Some(dir) = self.store_path.as_ref().and_then(|p| p.parent()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(path) = dialog.pick_file() else {
+            return;
+        };
+        self.open_volume(&path, 0, true);
+        let opened = self.renderer.as_ref().and_then(|r| r.image.volume()).is_some_and(|v| v.sidecar == path);
+        let fingerprint = self.store.as_ref().map(|s| s.fingerprint.clone()).filter(|f| opened && !f.is_empty());
+        if let Some(fingerprint) = fingerprint {
+            self.settings.volumes.insert(fingerprint, path);
+            if let Err(e) = self.settings.save() {
+                self.status = format!("Could not save settings: {e}");
+            }
+        }
     }
 
     /// Fills the developer view lazily and keeps the evidence overlay on the current frame.
@@ -507,6 +562,7 @@ impl App {
             let mut actions = ui::UiActions::default();
             match command {
                 Command::Open => actions.open = true,
+                Command::OpenVolume => actions.open_volume = self.store.is_some(),
                 Command::Save => actions.save = true,
                 Command::Export => self.export.open = self.store.is_some(),
                 Command::Undo => actions.undo = true,

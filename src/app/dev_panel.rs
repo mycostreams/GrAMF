@@ -20,6 +20,8 @@ pub struct Timings {
     pub export_ms: f64,
     pub evidence_ms: f64,
     pub frame_ms: f64,
+    /// Until the image volume was complete after the last view or time change.
+    pub image_ms: f64,
 }
 
 #[derive(Default)]
@@ -121,6 +123,7 @@ pub fn show(ui: &mut egui::Ui, d: &mut DevState) -> bool {
                     ("last pick", t.pick_ms),
                     ("last export", t.export_ms),
                     ("last evidence build", t.evidence_ms),
+                    ("last image view complete", t.image_ms),
                 ] {
                     ui.label(name);
                     ui.monospace(format!("{ms:.1} ms"));

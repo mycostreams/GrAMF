@@ -43,6 +43,8 @@ pub struct App {
     initialized: bool,
     /// Store to open once the renderer exists (command line or File > Open).
     pending_open: Option<PathBuf>,
+    /// Image volume sidecar named on the command line, for the store opened with it.
+    pending_volume: Option<PathBuf>,
     /// One line of feedback in the top bar: what is loaded, or why loading failed.
     status: String,
     cursor: PhysicalPosition<f64>,
@@ -113,9 +115,10 @@ const ZOOM_STEP: f32 = 1.5;
 const LINE_PX: f32 = 40.0;
 
 impl App {
-    pub fn new(open: Option<PathBuf>) -> Self {
+    pub fn new(open: Option<PathBuf>, volume: Option<PathBuf>) -> Self {
         Self {
             pending_open: open,
+            pending_volume: volume,
             settings: crate::settings::Settings::load(),
             ..Default::default()
         }
@@ -209,6 +212,15 @@ impl App {
         if actions.zoom_selection {
             if let (Some((min, max)), Some(renderer)) = (self.selection_bounds(), self.renderer.as_mut()) {
                 renderer.fit_to(min, max);
+            }
+        }
+        if actions.open_volume {
+            self.choose_volume();
+        }
+        if let Some(index) = actions.volume_index {
+            let current = self.renderer.as_ref().and_then(|r| r.image.volume()).map(|v| v.sidecar.clone());
+            if let Some(path) = current {
+                self.open_volume(&path, index, true);
             }
         }
         if actions.open {
