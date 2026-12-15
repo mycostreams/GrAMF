@@ -194,7 +194,7 @@ STG integration (overlay a frame on the backbone for matching debug) later.
 
 ### Future
 
-- 2D+t globally registered volumes (after the volume → STG pipeline exists).
+- 2D+t globally registered volumes: the underlay exists (§11); building graphs from them does not.
 - 3D networks (~1–1.5 y): keep 3D vertex positions and the depth buffer; ortho camera now.
 - Compute & plot workflow: computed properties (decided per item) and plots.
 - Width re-estimation.
@@ -259,7 +259,7 @@ Only implemented workflows get a button; v1 ships with one, so the switcher appe
   per-timestep widths, so colours compare across frames.
 - Both side panels collapse (« / »); raw rows for an edge are a section of the inspector.
 - Frames with quality weight 0 are labelled "faulty frame".
-- Keys: ←/→ step frame, Space play, V/B/X/M/R/E tools, Esc cancels a tool step or clears the
+- Keys: ←/→ step frame, Space play, I image on/off, V/B/X/M/R/E tools, Esc cancels a tool step or clears the
   selection, Home fit, Cmd/Ctrl+S save, Cmd/Ctrl+Z / Shift+Z,
   Cmd/Ctrl+1/2/3 switch workflow.
 
@@ -422,3 +422,21 @@ Measurements on added edges have no store `edge_id`, so they stay in the annotat
 x_um, y_um, arc_start_node, arc_end_node`), so readers know which store node `s_um` counts
 from; a bridge's `/added_edges` row takes the split edge as the neighbour at its split end. STHype's `read_flow_mappings` and `read_root_nodes` read
 the result.
+
+## 11. Registered image volume (underlay)
+
+- A store's images are named by a `volume_registration.json` (schema 1): per volume the path, the
+  rigid store → volume transform (`P' = R(theta) P + t`, µm, x right, y down), its residuals and
+  checks, and a `time_map` from the store's timepoints to frame ids. GrAMF only reads it.
+- Looked up on opening a store: second command-line argument, else the one last chosen for that
+  `backbone_fingerprint` (`volume.<fingerprint>` in `~/.gramf/settings`), else the file beside the
+  store. The last two start hidden.
+- The volume is an OME-Zarr 0.5 multiscale, uint8, `t, y, x`, one frame per chunk, with an
+  `amf_volume` attribute holding the frame ids. **0 means no data**, so a writer must store
+  saturated black as 1.
+- Frames are matched by id, never by index. A timepoint without an image shows the nearest one
+  dimmed, labelled "no image at this time".
+- Drawn behind the graph. The image is transformed into store coordinates, never the graph into
+  the image's. Chunks load on one background thread; the coarsest level stays in memory for every
+  frame and fills in until the finer chunks arrive.
+- A fingerprint or registration run that does not match shows as stale; failed checks are named.

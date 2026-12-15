@@ -1,4 +1,5 @@
 mod graph_renderer;
+mod image_layer;
 mod camera;
 mod gpu;
 mod vertex;
@@ -7,6 +8,7 @@ use egui_wgpu::{Renderer as EguiRenderer, ScreenDescriptor, wgpu};
 use web_time::Duration;
 use graph_renderer::GraphRenderer;
 pub use graph_renderer::LineStyle;
+pub use image_layer::{ImageLayer, ImageStyle};
 
 /// The `AppRenderer` struct is responsible for managing the GPU, depth texture, egui renderer, and 3D scene. It handles rendering frames, resizing, and updating the scene based on time and aspect ratio.
 pub struct AppRenderer {
@@ -14,6 +16,9 @@ pub struct AppRenderer {
     depth_texture_view: wgpu::TextureView,
     egui_renderer: EguiRenderer,
     graph_renderer: GraphRenderer,
+    /// The registered image under the graph.
+    pub image: ImageLayer,
+    pub image_style: ImageStyle,
     /// Bounding box of the loaded graph in µm, for fit-to-view.
     bounds: Option<([f32; 2], [f32; 2])>,
     /// Map area in physical pixels `[x, y, width, height]`; the rest is covered by panels.
@@ -48,12 +53,15 @@ impl AppRenderer {
         );
 
         let graph_renderer = GraphRenderer::new(&gpu.device, gpu.surface_format);
+        let image = ImageLayer::new(&gpu.device, gpu.surface_format);
 
         Self {
             gpu,
             depth_texture_view,
             egui_renderer,
             graph_renderer,
+            image,
+            image_style: ImageStyle::default(),
             bounds: None,
             map_rect: [0.0, 0.0, width as f32, height as f32],
             fit_pending: false,
@@ -182,6 +190,15 @@ impl AppRenderer {
         }
         let [_, _, w, h] = self.map_rect;
         self.graph_renderer.update(&self.gpu.queue, [w, h], self.time, self.line);
+        let (min, max) = self.visible_world();
+        let view = image_layer::View {
+            mvp: self.graph_renderer.camera.ortho_view_matrix(w / h.max(1.0)).into(),
+            min,
+            max,
+            um_per_px: self.um_per_px(),
+            timepoint: self.time as usize,
+        };
+        self.image.update(&self.gpu.device, &self.gpu.queue, &view, &mut self.image_style);
 
         for (id, image_delta) in &textures_delta.set {
             self.egui_renderer
@@ -280,9 +297,10 @@ impl AppRenderer {
                 multiview_mask: None,
             });
 
-            // Render the graph into the map area only
+            // Render the image and the graph over it into the map area only
             let [x, y, w, h] = self.map_rect;
             render_pass.set_viewport(x, y, w, h, 0.0, 1.0);
+            self.image.render(&mut render_pass);
             self.graph_renderer.render(&mut render_pass);
 
             // Render the egui UI on top of the 3D scene

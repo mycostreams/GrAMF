@@ -6,6 +6,7 @@ use muda::{AboutMetadata, CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMe
 
 pub enum Command {
     Open,
+    OpenVolume,
     Save,
     Export,
     Undo,
@@ -23,6 +24,7 @@ pub struct NativeMenu {
     /// Kept alive: dropping it would tear the menu bar down.
     _menu: Menu,
     save: MenuItem,
+    volume: MenuItem,
     export: MenuItem,
     developer: CheckMenuItem,
     /// Last `(store open, developer view)` pushed to the items.
@@ -38,6 +40,7 @@ impl NativeMenu {
     pub fn install() -> Option<Self> {
         let item = |id: &str, text: &str, keys: &str| MenuItem::with_id(id, text, true, accel(keys));
         let save = item("save", "Save Annotations", "CmdOrCtrl+S");
+        let volume = item("open_volume", "Open Image Volume…", "CmdOrCtrl+Shift+O");
         let export = item("export", "Export Tables…", "CmdOrCtrl+E");
         let developer = CheckMenuItem::with_id("developer", "Developer View", true, false, None);
         let about = AboutMetadata {
@@ -68,7 +71,7 @@ impl NativeMenu {
         )
         .ok()?;
         let file =
-            Submenu::with_items("File", true, &[&item("open", "Open Store…", "CmdOrCtrl+O"), &sep(), &save, &export]).ok()?;
+            Submenu::with_items("File", true, &[&item("open", "Open Store…", "CmdOrCtrl+O"), &volume, &sep(), &save, &export]).ok()?;
         // Undo/Redo act on annotations; copy and paste stay with egui's text fields.
         let edit = Submenu::with_items(
             "Edit",
@@ -100,7 +103,7 @@ impl NativeMenu {
         let menu = Menu::with_items(&[&app, &file, &edit, &view, &window]).ok()?;
         menu.init_for_nsapp();
         window.set_as_windows_menu_for_nsapp();
-        Some(Self { _menu: menu, save, export, developer, synced: None })
+        Some(Self { _menu: menu, save, volume, export, developer, synced: None })
     }
 
     /// Commands chosen since the last call.
@@ -109,6 +112,7 @@ impl NativeMenu {
             .try_iter()
             .filter_map(|event| match event.id.as_ref() {
                 "open" => Some(Command::Open),
+                "open_volume" => Some(Command::OpenVolume),
                 "save" => Some(Command::Save),
                 "export" => Some(Command::Export),
                 "undo" => Some(Command::Undo),
@@ -129,6 +133,7 @@ impl NativeMenu {
     pub fn sync(&mut self, store_open: bool, developer: bool) {
         if self.synced != Some((store_open, developer)) {
             self.save.set_enabled(store_open);
+            self.volume.set_enabled(store_open);
             self.export.set_enabled(store_open);
             self.developer.set_checked(developer);
             self.synced = Some((store_open, developer));

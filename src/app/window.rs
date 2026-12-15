@@ -376,6 +376,7 @@ impl ApplicationHandler for App {
                             workflow: &mut self.workflow,
                             added_segments: &added_segments,
                             reg: self.reg.as_mut(),
+                            image: &renderer.image,
                         },
                     );
                 });
@@ -436,7 +437,10 @@ impl ApplicationHandler for App {
 
                 This function will render the graph scene, then the EGUI ui                
                  */
+                renderer.image_style = self.layers.image;
                 renderer.render_frame(screen_descriptor, paint_jobs, textures_delta, delta_time);
+                self.layers.image = renderer.image_style; // the range auto contrast chose
+                self.dev.timings.image_ms = renderer.image.load_ms;
                 ui_actions = Some(actions);
             }
             _ => (),

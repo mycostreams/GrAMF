@@ -34,6 +34,8 @@ pub struct Settings {
     pub session_gap_minutes: f32,
     /// Per setup name (`Setup::name`): default transform and camera orientation.
     pub setup_defaults: BTreeMap<String, SetupDefault>,
+    /// Per store `backbone_fingerprint`: the `volume_registration.json` the user opened for it.
+    pub volumes: BTreeMap<String, PathBuf>,
 }
 
 impl Default for Settings {
@@ -45,6 +47,7 @@ impl Default for Settings {
             registry_dir: home().map_or_else(PathBuf::new, |h| h.join("AMOLF-SHIMIZU Dropbox/AMF-PlateList")),
             session_gap_minutes: 15.0,
             setup_defaults: BTreeMap::from([("ARETHA".to_string(), ARETHA_SEED)]),
+            volumes: BTreeMap::new(),
         }
     }
 }
@@ -101,6 +104,9 @@ impl Settings {
                     }
                 }
                 "registry_dir" if !value.is_empty() => s.registry_dir = PathBuf::from(value),
+                k if k.starts_with("volume.") && !value.is_empty() => {
+                    s.volumes.insert(k["volume.".len()..].to_string(), PathBuf::from(value));
+                }
                 k if k.starts_with("setup.") => {
                     let f: Vec<f64> = value.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                     // a 7th value (video scale) is optional: older settings files have six
@@ -140,6 +146,9 @@ impl Settings {
                 t.scale, t.theta, t.mirror as u8, t.t[0], t.t[1], d.camera, d.video_scale
             );
         }
+        for (fingerprint, path) in &self.volumes {
+            text += &format!("volume.{fingerprint} = {}\n", path.display());
+        }
         text
     }
 
@@ -165,6 +174,7 @@ mod tests {
             "MORRISON".into(),
             super::SetupDefault { transform: Similarity { scale: 995.5, theta: -0.25, mirror: false, t: [1.5, -2.0] }, camera: 6, video_scale: 1.1458 },
         );
+        s.volumes.insert("1ac59ce2".into(), "/x/AMOLF Dropbox/a=b/volume_registration.json".into());
         assert_eq!(Settings::parse(&s.to_text()), s);
         // a six-value line from before the video scale existed reads as scale 1
         let old = Settings::parse("setup.MORRISON = 1000, 0, 0, 0, 0, 5\n");

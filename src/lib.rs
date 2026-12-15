@@ -11,5 +11,6 @@ pub mod store;
 pub mod time;
 pub mod update;
 pub mod video;
+pub mod volume;
 
 pub use app::App;
