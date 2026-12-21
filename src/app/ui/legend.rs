@@ -31,6 +31,20 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                 Some(_) => ("≤ 10³ µm²".to_string(), "≥ 10⁷ µm²".to_string()),
             }
         }
+        ColourBy::LMax | ColourBy::LMaxApical => {
+            let col = layers.colour_by.lmax_column().unwrap_or(0);
+            match &store.l_max {
+                None => {
+                    ui.label(egui::RichText::new("no Lmax.csv next to this store").weak());
+                    return;
+                }
+                Some(l) if !l.iter().any(|r| r[col] > 0.0) => {
+                    ui.label(egui::RichText::new("no L_max_apical in this store's Lmax.csv").weak());
+                    return;
+                }
+                Some(_) => ("≤ 0.1 mm".to_string(), "≥ 30 mm".to_string()),
+            }
+        }
         _ => return,
     };
     let bar = ui
@@ -39,6 +53,8 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
             let bar = colour_bar(ui, layers.scale, size, egui::Sense::click())
                 .on_hover_text(if layers.colour_by.s_column().is_some() {
                     format!("{}, ln S; dashed: v_b knee S0 = 1.4×10⁵ µm²; grey: no S — click to change the colormap", layers.scale.cmap.name())
+                } else if layers.colour_by.lmax_column().is_some() {
+                    format!("{}, log L_max; grey: no L_max — click to change the colormap", layers.scale.cmap.name())
                 } else {
                     format!("{} — click to change the colormap", layers.scale.cmap.name())
                 })
