@@ -49,7 +49,10 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                 Some(_) => ("≤ 0.1 mm".to_string(), "≥ 30 mm".to_string()),
             }
         }
-        ColourBy::GrowthDir => ("grew from".to_string(), "grew to".to_string()),
+        ColourBy::GrowthDir => {
+            ui.label(egui::RichText::new("direction of growth: wheel at the top right of the map; grey: none").weak());
+            return;
+        }
         _ => return,
     };
     let bar = ui
@@ -61,8 +64,6 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                 } else if layers.colour_by.lmax_column().is_some() {
                     let mapping = if layers.scale.linear { "linear (0 to the 95th percentile)" } else { "log" };
                     format!("{}, L_max {mapping}; grey: no L_max — click to change the colormap", layers.scale.cmap.name())
-                } else if layers.colour_by == ColourBy::GrowthDir {
-                    format!("{} along each piece of the growth DAG; grey: no direction — click to change the colormap", layers.scale.cmap.name())
                 } else {
                     format!("{} — click to change the colormap", layers.scale.cmap.name())
                 })
@@ -122,4 +123,21 @@ fn colour_bar(ui: &mut egui::Ui, cmap: Scale, size: egui::Vec2, sense: egui::Sen
         );
     }
     response
+}
+
+/// The growth-direction colour wheel (colorcet CET-C2), centred at `centre` in points: a ring
+/// whose colour at each screen direction is the colour of growth that way.
+pub(super) fn direction_wheel(painter: &egui::Painter, centre: egui::Pos2) {
+    const N: usize = 64;
+    let (r_in, r_out) = (14.0, 30.0);
+    painter.circle_filled(centre, r_out + 3.0, egui::Color32::from_black_alpha(160));
+    for k in 0..N {
+        let a = |k: f32| std::f32::consts::TAU * k / N as f32;
+        let (a0, a1) = (a(k as f32), a(k as f32 + 1.02)); // a hair of overlap: no seams
+        let at = |a: f32, r: f32| centre + egui::vec2(a.cos(), a.sin()) * r;
+        let [r, g, b, _] = crate::colour::direction_colour(a(k as f32 + 0.5));
+        let colour = egui::Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8);
+        painter.add(egui::Shape::convex_polygon(vec![at(a0, r_in), at(a0, r_out), at(a1, r_out), at(a1, r_in)], colour, egui::Stroke::NONE));
+    }
+    painter.text(centre + egui::vec2(0.0, r_out + 6.0), egui::Align2::CENTER_TOP, "growth direction", egui::FontId::proportional(11.0), egui::Color32::WHITE);
 }

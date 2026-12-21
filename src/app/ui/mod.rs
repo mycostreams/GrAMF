@@ -466,6 +466,9 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             egui::Color32::YELLOW,
         );
     }
+    if layers.colour_by == ColourBy::GrowthDir && store.is_some() && !registering {
+        legend::direction_wheel(&painter, map.right_top() + egui::vec2(-48.0, 44.0));
+    }
     if let Some(labels) = labels {
         for (pos, text) in labels {
             painter.text(

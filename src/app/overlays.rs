@@ -113,7 +113,7 @@ const ARROW_MIN_PIECE_PT: f32 = 14.0;
 const MAX_ARROWS: usize = 4000;
 
 /// Growth-DAG arrows for the pieces in view that have appeared: one per [`ARROW_SPACING_PT`]
-/// along each piece (one at the middle of a shorter piece), pointing from the end it grew from;
+/// along each piece (one at the middle of a shorter piece), chevrons pointing away from the end it grew from;
 /// unoriented pieces drawn in orange. `None` when more than [`MAX_ARROWS`] would be drawn.
 pub(super) fn growth_overlay(
     store: &Store,
@@ -124,7 +124,8 @@ pub(super) fn growth_overlay(
     use egui::{Color32, Shape, Stroke};
     let (min, max) = renderer.visible_world();
     let none = Stroke::new(2.5, Color32::from_rgb(255, 140, 30));
-    let (fill, edge) = (Color32::WHITE, Stroke::new(1.0, Color32::BLACK));
+    // a white chevron on a dark outline, readable on any colour mode
+    let (stroke, outline) = (Stroke::new(2.0, Color32::WHITE), Stroke::new(4.0, Color32::BLACK));
     let mut shapes = vec![];
     let mut arrows = 0;
     let pt_per_um = to_pt([1.0, 0.0]).distance(to_pt([0.0, 0.0]));
@@ -160,8 +161,10 @@ pub(super) fn growth_overlay(
         for k in 0..n {
             let (at, dir) = along(&pts, len * (k as f32 + 0.5) / n as f32);
             let side = egui::vec2(-dir.y, dir.x);
-            let tri = vec![at + dir * 5.0, at - dir * 4.0 + side * 4.0, at - dir * 4.0 - side * 4.0];
-            shapes.push(Shape::convex_polygon(tri, fill, edge));
+            let tip = at + dir * 4.0;
+            let chevron = vec![tip - dir * 7.0 + side * 6.0, tip, tip - dir * 7.0 - side * 6.0];
+            shapes.push(Shape::line(chevron.clone(), outline));
+            shapes.push(Shape::line(chevron, stroke));
         }
     }
     Some(shapes)

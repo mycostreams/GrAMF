@@ -57,24 +57,36 @@ impl GrowthDag {
             .collect()
     }
 
-    /// Per arc vertex: how far along its piece it sits from the parent end (0) to the child
-    /// end (1); NaN on unoriented pieces. A vertex at a cut takes the later piece.
-    pub fn vertex_along(&self) -> Vec<f32> {
-        let n = self.vertices.iter().map(|r| r.end).max().unwrap_or(0);
-        let mut out = vec![f32::NAN; n];
+    /// Per arc vertex: the direction of growth there, as the screen angle (radians, 0 = +x,
+    /// increasing towards +y) of the arc from [`DIRECTION_WINDOW_UM`] behind it to as far ahead,
+    /// within its piece; NaN on unoriented pieces. A vertex at a cut takes the later piece.
+    pub fn vertex_direction(&self, store: &Store) -> Vec<f32> {
+        let (pts, arc_s) = (&store.arcs.points, store.arc_s());
+        let mut out = vec![f32::NAN; pts.len()];
         for (r, &d) in self.vertices.iter().zip(&self.along_s) {
-            let k = r.len().saturating_sub(1).max(1) as f32;
-            for (i, v) in r.clone().enumerate() {
-                out[v] = match d {
-                    1 => i as f32 / k,
-                    -1 => 1.0 - i as f32 / k,
-                    _ => f32::NAN,
-                };
+            if d == 0 || r.len() < 2 {
+                continue;
+            }
+            let (mut lo, mut hi) = (r.start, r.start);
+            for v in r.clone() {
+                while arc_s[lo] < arc_s[v] - DIRECTION_WINDOW_UM {
+                    lo += 1;
+                }
+                while hi + 1 < r.end && arc_s[hi + 1] <= arc_s[v] + DIRECTION_WINDOW_UM {
+                    hi += 1;
+                }
+                // a window inside one long segment: take that segment
+                let (a, b) = if lo < hi { (lo, hi) } else if v + 1 < r.end { (v, v + 1) } else { (v - 1, v) };
+                let (dx, dy) = (pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]);
+                out[v] = if d > 0 { dy.atan2(dx) } else { (-dy).atan2(-dx) };
             }
         }
         out
     }
 }
+
+/// Half-length (µm) of the stretch of arc a vertex's growth direction is read over.
+pub const DIRECTION_WINDOW_UM: f32 = 15.0;
 
 /// The base growth DAG of `store` from its dates and the annotated `roots` (node ids).
 pub fn build(store: &Store, roots: &[i64]) -> GrowthDag {
@@ -298,9 +310,9 @@ mod tests {
         // grows in from both ends; the middle (date 3) grows from the piece nearer a seed
         assert_eq!(arc.len(), 3);
         assert_eq!((arc[0], arc[2]), ((1.0, 1), (1.0, -1)));
-        // vertices 2..8 are arc 1-9: parent end 0 at both arc ends, the cut vertices shared
-        let along = dag.vertex_along();
-        assert_eq!((along[2], along[7]), (0.0, 0.0));
-        assert!(along[0].is_nan()); // 0-1 is unoriented
+        // vertices 2..8 are arc 1-9 (along +x): grows +x from node 1, -x from node 9
+        let dir = dag.vertex_direction(&s);
+        assert_eq!((dir[2].cos(), dir[7].cos()), (1.0, -1.0));
+        assert!(dir[0].is_nan()); // 0-1 is unoriented
     }
 }

@@ -17,7 +17,7 @@ pub enum ColourBy {
     LMax,
     /// L_max to a growing apical tip only, from the same sidecar.
     LMaxApical,
-    /// GrAMF's own growth DAG: a gradient along each piece from the end it grew from.
+    /// GrAMF's own growth DAG: the direction of growth, on a circular colormap.
     GrowthDir,
 }
 
@@ -177,6 +177,29 @@ impl Cmap {
     }
 }
 
+/// colorcet CET-C2 (`cyclic_mygbm_30_95_c78`), the four-colour circular map for directions,
+/// sampled at 32 stops: magenta, yellow, green and blue a quarter turn apart.
+const DIRECTION_WHEEL: [[f32; 3]; 32] = [
+    [0.938, 0.334, 0.948], [0.972, 0.421, 0.888], [0.985, 0.518, 0.808], [0.987, 0.608, 0.722],
+    [0.986, 0.689, 0.634], [0.987, 0.763, 0.543], [0.989, 0.832, 0.445], [0.981, 0.895, 0.332],
+    [0.944, 0.932, 0.209], [0.870, 0.928, 0.120], [0.780, 0.899, 0.088], [0.687, 0.865, 0.075],
+    [0.591, 0.830, 0.064], [0.491, 0.795, 0.054], [0.382, 0.759, 0.046], [0.267, 0.721, 0.070],
+    [0.196, 0.677, 0.158], [0.224, 0.623, 0.276], [0.263, 0.565, 0.393], [0.270, 0.506, 0.503],
+    [0.242, 0.446, 0.606], [0.194, 0.382, 0.702], [0.160, 0.307, 0.786], [0.143, 0.218, 0.860],
+    [0.181, 0.132, 0.919], [0.287, 0.106, 0.950], [0.392, 0.142, 0.964], [0.482, 0.188, 0.975],
+    [0.571, 0.225, 0.983], [0.669, 0.250, 0.985], [0.773, 0.265, 0.983], [0.868, 0.284, 0.975],
+];
+
+/// Colour of direction `angle` (radians, screen convention: 0 = right, a quarter turn = down)
+/// on [`DIRECTION_WHEEL`], wrapping around.
+pub fn direction_colour(angle: f32) -> [f32; 4] {
+    let x = (angle / std::f32::consts::TAU).rem_euclid(1.0) * 32.0;
+    let i = (x as usize).min(31);
+    let f = x - i as f32;
+    let [a, b] = [DIRECTION_WHEEL[i], DIRECTION_WHEEL[(i + 1) % 32]];
+    [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), 1.0]
+}
+
 /// Distinct hue per id (golden-ratio steps), full saturation.
 pub fn id_colour(id: i64) -> [f32; 4] {
     let h = (id as f64 * 0.618_033_988_75).fract() as f32 * 6.0;
@@ -274,7 +297,7 @@ pub fn vertex_colours(store: &Store, by: ColourBy, cmap: Scale, n_timepoints: us
             })
         }
         ColourBy::GrowthDir => match dag {
-            Some(dag) => dag.vertex_along().into_iter().map(|f| if f.is_nan() { MISSING } else { cmap.sample(f) }).collect(),
+            Some(dag) => dag.vertex_direction(store).into_iter().map(|a| if a.is_nan() { MISSING } else { direction_colour(a) }).collect(),
             None => vec![MISSING; store.arcs.points.len()],
         },
     }
@@ -295,6 +318,9 @@ mod tests {
         assert_eq!(quantile([3.0, f32::NAN, 1.0, 2.0].into_iter(), 0.5), Some(2.0));
         assert!(super::s_unit(1e3).abs() < 1e-6 && (super::s_unit(1e7) - 1.0).abs() < 1e-6);
         assert!((super::s_unit(1e5) - 0.5).abs() < 1e-6);
+        let tau = std::f32::consts::TAU;
+        assert!(close(super::direction_colour(0.0), super::direction_colour(tau))); // wraps
+        assert!(close(super::direction_colour(-tau / 4.0), super::direction_colour(3.0 * tau / 4.0)));
         assert!(super::lmax_unit(1e2).abs() < 1e-6 && (super::lmax_unit(3e4) - 1.0).abs() < 1e-6);
     }
 }
