@@ -42,6 +42,10 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                     ui.label(egui::RichText::new("no L_max_apical in this store's Lmax.csv").weak());
                     return;
                 }
+                Some(_) if layers.scale.linear => {
+                    let top = crate::colour::lmax_linear_max(store, col).unwrap_or(0.0) / 1000.0;
+                    ("0 mm".to_string(), format!("≥ {top:.1} mm"))
+                }
                 Some(_) => ("≤ 0.1 mm".to_string(), "≥ 30 mm".to_string()),
             }
         }
@@ -54,7 +58,8 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                 .on_hover_text(if layers.colour_by.s_column().is_some() {
                     format!("{}, ln S; dashed: v_b knee S0 = 1.4×10⁵ µm²; grey: no S — click to change the colormap", layers.scale.cmap.name())
                 } else if layers.colour_by.lmax_column().is_some() {
-                    format!("{}, log L_max; grey: no L_max — click to change the colormap", layers.scale.cmap.name())
+                    let mapping = if layers.scale.linear { "linear (0 to the 95th percentile)" } else { "log" };
+                    format!("{}, L_max {mapping}; grey: no L_max — click to change the colormap", layers.scale.cmap.name())
                 } else {
                     format!("{} — click to change the colormap", layers.scale.cmap.name())
                 })
@@ -63,6 +68,12 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
             let icon = egui::RichText::new("⇄").monospace();
             if ui.selectable_label(layers.scale.reversed, icon).on_hover_text("reverse the colormap").clicked() {
                 layers.scale.reversed = !layers.scale.reversed;
+            }
+            if layers.colour_by.lmax_column().is_some() {
+                let text = if layers.scale.linear { "lin" } else { "log" };
+                if ui.selectable_label(false, text).on_hover_text("switch between a log and a linear L_max scale").clicked() {
+                    layers.scale.linear = !layers.scale.linear;
+                }
             }
             if layers.colour_by.s_column().is_some() {
                 // v_b knee, dashed white on a dark outline as in S_maps_filmed.py
@@ -77,7 +88,7 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
     egui::Popup::menu(&bar).show(|ui| {
         for cmap in Cmap::ALL {
             let row = ui.horizontal(|ui| {
-                let preview = Scale { cmap, reversed: layers.scale.reversed };
+                let preview = Scale { cmap, ..layers.scale };
                 colour_bar(ui, preview, egui::vec2(90.0, 10.0), egui::Sense::hover());
                 ui.selectable_label(layers.scale.cmap == cmap, cmap.name())
             });

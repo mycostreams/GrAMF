@@ -62,11 +62,14 @@ impl ColourBy {
     }
 }
 
-/// A colormap and its direction.
+/// A colormap, its direction, and (for the L_max modes) linear instead of log mapping.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct Scale {
     pub cmap: Cmap,
     pub reversed: bool,
+    /// L_max modes only: map linearly from 0 to the 95th percentile instead of on the log
+    /// [`LMAX_RANGE_UM`] scale.
+    pub linear: bool,
 }
 
 impl Scale {
@@ -87,6 +90,13 @@ pub const LMAX_RANGE_UM: (f32, f32) = (1e2, 3e4);
 pub fn lmax_unit(l: f32) -> f32 {
     let (lo, hi) = LMAX_RANGE_UM;
     (l / lo).ln() / (hi / lo).ln()
+}
+
+/// Top of the linear L_max scale (µm): the 95th percentile of the store's values in `col`, so a
+/// few very long runners don't flatten the rest.
+pub fn lmax_linear_max(store: &Store, col: usize) -> Option<f32> {
+    let l = store.l_max.as_ref()?;
+    quantile(l.iter().map(|r| r[col]).filter(|&x| x > 0.0), 0.95)
 }
 
 /// Position of `s` (µm²) on the ln S scale, 0..1 across [`S_RANGE_UM2`] (not clamped).
@@ -251,8 +261,10 @@ pub fn vertex_colours(store: &Store, by: ColourBy, cmap: Scale, n_timepoints: us
         }
         ColourBy::LMax | ColourBy::LMaxApical => {
             let col = by.lmax_column().unwrap_or(0);
+            let top = lmax_linear_max(store, col).unwrap_or(1.0).max(1e-6);
+            let unit = |l: f32| if cmap.linear { l / top } else { lmax_unit(l) };
             per_edge(&|e| match store.l_max.as_ref().map(|l| l[e][col]) {
-                Some(l) if l > 0.0 => cmap.sample(lmax_unit(l)), // NaN fails > 0
+                Some(l) if l > 0.0 => cmap.sample(unit(l)), // NaN fails > 0
                 _ => MISSING,
             })
         }
