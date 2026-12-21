@@ -165,7 +165,8 @@ impl App {
             }
         };
         let n_timepoints = store.timepoints.len();
-        renderer.load_store(&store, &vertex_colours(&store, self.layers.colour_by, self.layers.scale, n_timepoints));
+        renderer.load_store(&store, &vertex_colours(&store, self.layers.colour_by, self.layers.scale, n_timepoints, None));
+        self.growth_dag = None; // rebuilt for this store at the end of the next frame
         renderer.set_evidence(&store, &[]);
         renderer.image.set_volume(None);
         self.selection = None;

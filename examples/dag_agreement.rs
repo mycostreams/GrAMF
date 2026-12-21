@@ -21,11 +21,14 @@ fn main() {
             .collect();
         stores.sort();
     }
-    println!("{:<18} {:>8} {:>7} {:>8} {:>10}", "store", "rows", "same %", "rev %", "unorient %");
+    println!("{:<18} {:>8} {:>7} {:>8} {:>10} {:>9}", "store", "rows", "same %", "rev %", "unorient %", "build ms");
     let (mut tot, mut tot_same) = (0usize, 0usize);
     for name in stores {
         let store = read_store(&plates.join(&name).join("stg_store.h5")).unwrap();
-        let dir = growth_dag::build(&store, &store.root_nodes).edge_dir(&store);
+        let started = std::time::Instant::now();
+        let dag = growth_dag::build(&store, &store.root_nodes);
+        let build_ms = started.elapsed().as_millis();
+        let dir = dag.edge_dir(&store);
         let text = std::fs::read_to_string(refs.join(format!("S_dag_{name}.csv"))).unwrap();
         let (mut rows, mut same, mut rev, mut none, mut missing) = (0, 0, 0, 0, 0);
         for line in text.lines().skip(1) {
@@ -44,7 +47,7 @@ fn main() {
             }
         }
         let pct = |x: usize| 100.0 * x as f64 / rows.max(1) as f64;
-        println!("{name:<18} {rows:>8} {:>7.2} {:>8.2} {:>10.2}{}", pct(same), pct(rev), pct(none),
+        println!("{name:<18} {rows:>8} {:>7.2} {:>8.2} {:>10.2} {build_ms:>9}{}", pct(same), pct(rev), pct(none),
             if missing > 0 { format!("  ({missing} rows match no store edge)") } else { String::new() });
         tot += rows;
         tot_same += same;

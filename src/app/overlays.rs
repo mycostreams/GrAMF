@@ -106,6 +106,82 @@ pub(super) fn detached_overlay(store: &Store, renderer: &AppRenderer, to_pt: imp
     shapes
 }
 
+/// Screen distance between growth arrows (points), the shortest piece that gets one, and the
+/// most arrows drawn at once.
+const ARROW_SPACING_PT: f32 = 60.0;
+const ARROW_MIN_PIECE_PT: f32 = 14.0;
+const MAX_ARROWS: usize = 4000;
+
+/// Growth-DAG arrows for the pieces in view that have appeared: one per [`ARROW_SPACING_PT`]
+/// along each piece (one at the middle of a shorter piece), pointing from the end it grew from;
+/// unoriented pieces drawn in orange. `None` when more than [`MAX_ARROWS`] would be drawn.
+pub(super) fn growth_overlay(
+    store: &Store,
+    dag: &crate::store::growth_dag::GrowthDag,
+    renderer: &AppRenderer,
+    to_pt: impl Fn([f32; 2]) -> egui::Pos2,
+) -> Option<Vec<egui::Shape>> {
+    use egui::{Color32, Shape, Stroke};
+    let (min, max) = renderer.visible_world();
+    let none = Stroke::new(2.5, Color32::from_rgb(255, 140, 30));
+    let (fill, edge) = (Color32::WHITE, Stroke::new(1.0, Color32::BLACK));
+    let mut shapes = vec![];
+    let mut arrows = 0;
+    let pt_per_um = to_pt([1.0, 0.0]).distance(to_pt([0.0, 0.0]));
+    for (p, piece) in dag.pieces.iter().enumerate() {
+        let b = dag.bbox[p];
+        if piece.date > renderer.time || b[2] < min[0] || b[0] > max[0] || b[3] < min[1] || b[1] > max[1] {
+            continue;
+        }
+        // too short on screen for an arrow: skip before projecting its points (whole-plate zoom)
+        if dag.along_s[p] != 0 && piece.length * pt_per_um < ARROW_MIN_PIECE_PT {
+            continue;
+        }
+        let mut pts: Vec<egui::Pos2> = store.arcs.points[dag.vertices[p].clone()].iter().map(|&q| to_pt(q)).collect();
+        if pts.len() < 2 {
+            continue;
+        }
+        if dag.along_s[p] == 0 {
+            shapes.push(Shape::line(pts, none));
+            continue;
+        }
+        if dag.along_s[p] < 0 {
+            pts.reverse();
+        }
+        let len: f32 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
+        if len < ARROW_MIN_PIECE_PT {
+            continue;
+        }
+        let n = ((len / ARROW_SPACING_PT) as usize).max(1);
+        arrows += n;
+        if arrows > MAX_ARROWS {
+            return None;
+        }
+        for k in 0..n {
+            let (at, dir) = along(&pts, len * (k as f32 + 0.5) / n as f32);
+            let side = egui::vec2(-dir.y, dir.x);
+            let tri = vec![at + dir * 5.0, at - dir * 4.0 + side * 4.0, at - dir * 4.0 - side * 4.0];
+            shapes.push(Shape::convex_polygon(tri, fill, edge));
+        }
+    }
+    Some(shapes)
+}
+
+/// The point `d` along polyline `pts` and the unit direction there.
+fn along(pts: &[egui::Pos2], d: f32) -> (egui::Pos2, egui::Vec2) {
+    let mut walked = 0.0;
+    for w in pts.windows(2) {
+        let l = w[0].distance(w[1]);
+        if walked + l >= d && l > 0.0 {
+            let dir = (w[1] - w[0]) / l;
+            return (w[0] + dir * (d - walked), dir);
+        }
+        walked += l;
+    }
+    let n = pts.len();
+    (pts[n - 1], (pts[n - 1] - pts[n - 2]).normalized())
+}
+
 /// The part of segment `p`-`q` inside the box `min`..`max` (Liang-Barsky), if any.
 fn clip_segment(p: [f32; 2], q: [f32; 2], min: [f32; 2], max: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
@@ -263,5 +339,12 @@ mod tests {
         assert_eq!(super::clip_segment([2.0, 2.0], [3.0, 3.0], min, max), Some(([2.0, 2.0], [3.0, 3.0])));
         assert_eq!(super::clip_segment([-5.0, 20.0], [20.0, 20.0], min, max), None);
         assert_eq!(super::clip_segment([-5.0, -5.0], [-1.0, 15.0], min, max), None);
+    }
+
+    #[test]
+    fn point_along_a_polyline() {
+        let pts = [egui::pos2(0.0, 0.0), egui::pos2(10.0, 0.0), egui::pos2(10.0, 10.0)];
+        assert_eq!(super::along(&pts, 5.0), (egui::pos2(5.0, 0.0), egui::vec2(1.0, 0.0)));
+        assert_eq!(super::along(&pts, 15.0), (egui::pos2(10.0, 5.0), egui::vec2(0.0, 1.0)));
     }
 }

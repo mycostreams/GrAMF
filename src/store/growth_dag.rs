@@ -34,6 +34,10 @@ pub struct GrowthDag {
     pub pieces: Vec<DagPiece>,
     /// Per piece: `1` grew towards increasing `s`, `-1` towards decreasing `s`, `0` unoriented.
     pub along_s: Vec<i8>,
+    /// Per piece: its arc vertices (`/arcs_points` rows, in `s` order), for drawing.
+    pub vertices: Vec<std::ops::Range<usize>>,
+    /// Per piece: bounding box `[min x, min y, max x, max y]` (µm).
+    pub bbox: Vec<[f32; 4]>,
 }
 
 impl GrowthDag {
@@ -52,6 +56,24 @@ impl GrowthDag {
             })
             .collect()
     }
+
+    /// Per arc vertex: how far along its piece it sits from the parent end (0) to the child
+    /// end (1); NaN on unoriented pieces. A vertex at a cut takes the later piece.
+    pub fn vertex_along(&self) -> Vec<f32> {
+        let n = self.vertices.iter().map(|r| r.end).max().unwrap_or(0);
+        let mut out = vec![f32::NAN; n];
+        for (r, &d) in self.vertices.iter().zip(&self.along_s) {
+            let k = r.len().saturating_sub(1).max(1) as f32;
+            for (i, v) in r.clone().enumerate() {
+                out[v] = match d {
+                    1 => i as f32 / k,
+                    -1 => 1.0 - i as f32 / k,
+                    _ => f32::NAN,
+                };
+            }
+        }
+        out
+    }
 }
 
 /// The base growth DAG of `store` from its dates and the annotated `roots` (node ids).
@@ -61,7 +83,7 @@ pub fn build(store: &Store, roots: &[i64]) -> GrowthDag {
     let mut ids = store.node_ids.clone();
     let mut pos = store.node_pos.clone();
     let mut next_id = ids.iter().copied().max().unwrap_or(-1) + 1;
-    let (mut pieces, mut ends) = (vec![], vec![]);
+    let (mut pieces, mut ends, mut vertices) = (vec![], vec![], vec![]);
     for e in 0..store.n_edges() {
         let [n1, n2] = store.edge_nodes[e];
         let (Some(&r1), Some(&r2)) = (store.node_index.get(&n1), store.node_index.get(&n2)) else { continue };
@@ -72,6 +94,7 @@ pub fn build(store: &Store, roots: &[i64]) -> GrowthDag {
         let (o0, o1) = (store.arcs.offsets[e], store.arcs.offsets[e + 1]);
         if o1 == o0 {
             pieces.push(DagPiece { edge: e, s: [0.0, 0.0], date: store.edge_t[e], length: store.edge_length_um[e] });
+            vertices.push(o0..o0);
             ends.push([first, last]);
             continue;
         }
@@ -92,13 +115,22 @@ pub fn build(store: &Store, roots: &[i64]) -> GrowthDag {
             let s = [arc_s[o0 + w[0]], arc_s[o0 + w[1]]];
             let length = if cuts.is_empty() { store.edge_length_um[e] } else { s[1] - s[0] };
             pieces.push(DagPiece { edge: e, s, date: t[w[0]], length });
+            vertices.push(o0 + w[0]..o0 + w[1] + 1);
             ends.push([tail, head]);
             tail = head;
         }
     }
     let root_rows: HashSet<usize> = roots.iter().filter_map(|r| store.node_index.get(r).copied()).collect();
     let along_s = orient(&ends, &pieces, &ids, &pos, &root_rows);
-    GrowthDag { pieces, along_s }
+    let bbox = vertices
+        .iter()
+        .map(|r| {
+            store.arcs.points[r.clone()].iter().fold([f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY], |b, p| {
+                [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+            })
+        })
+        .collect();
+    GrowthDag { pieces, along_s, vertices, bbox }
 }
 
 /// The stage-1 rule on pieces `ends` (node rows, `[at s0, at s1]`); see the module doc.
@@ -266,5 +298,9 @@ mod tests {
         // grows in from both ends; the middle (date 3) grows from the piece nearer a seed
         assert_eq!(arc.len(), 3);
         assert_eq!((arc[0], arc[2]), ((1.0, 1), (1.0, -1)));
+        // vertices 2..8 are arc 1-9: parent end 0 at both arc ends, the cut vertices shared
+        let along = dag.vertex_along();
+        assert_eq!((along[2], along[7]), (0.0, 0.0));
+        assert!(along[0].is_nan()); // 0-1 is unoriented
     }
 }

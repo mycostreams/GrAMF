@@ -1,6 +1,7 @@
 //! Per-vertex colours for the colour-by modes.
 
 use crate::store::Store;
+use crate::store::growth_dag::GrowthDag;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ColourBy {
@@ -16,10 +17,12 @@ pub enum ColourBy {
     LMax,
     /// L_max to a growing apical tip only, from the same sidecar.
     LMaxApical,
+    /// GrAMF's own growth DAG: a gradient along each piece from the end it grew from.
+    GrowthDir,
 }
 
 impl ColourBy {
-    pub const ALL: [ColourBy; 8] = [
+    pub const ALL: [ColourBy; 9] = [
         ColourBy::Uniform,
         ColourBy::TFirst,
         ColourBy::Width,
@@ -28,6 +31,7 @@ impl ColourBy {
         ColourBy::LnSe,
         ColourBy::LMax,
         ColourBy::LMaxApical,
+        ColourBy::GrowthDir,
     ];
 
     pub fn name(self) -> &'static str {
@@ -40,6 +44,7 @@ impl ColourBy {
             ColourBy::LnSe => "ln S_e (routed)",
             ColourBy::LMax => "L_max (growth DAG)",
             ColourBy::LMaxApical => "L_max to apical tips",
+            ColourBy::GrowthDir => "growth direction",
         }
     }
 
@@ -229,8 +234,8 @@ pub fn edge_styles(store: &Store, t: Option<usize>, scale: Scale) -> Vec<[f32; 4
         .collect()
 }
 
-/// One colour per arc vertex (all modes but width).
-pub fn vertex_colours(store: &Store, by: ColourBy, cmap: Scale, n_timepoints: usize) -> Vec<[f32; 4]> {
+/// One colour per arc vertex (all modes but width). `dag` is used by the growth-direction mode.
+pub fn vertex_colours(store: &Store, by: ColourBy, cmap: Scale, n_timepoints: usize, dag: Option<&GrowthDag>) -> Vec<[f32; 4]> {
     let per_edge = |edge_colour: &dyn Fn(usize) -> [f32; 4]| -> Vec<[f32; 4]> {
         store
             .arcs
@@ -268,6 +273,10 @@ pub fn vertex_colours(store: &Store, by: ColourBy, cmap: Scale, n_timepoints: us
                 _ => MISSING,
             })
         }
+        ColourBy::GrowthDir => match dag {
+            Some(dag) => dag.vertex_along().into_iter().map(|f| if f.is_nan() { MISSING } else { cmap.sample(f) }).collect(),
+            None => vec![MISSING; store.arcs.points.len()],
+        },
     }
 }
 

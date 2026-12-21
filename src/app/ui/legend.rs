@@ -49,6 +49,7 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                 Some(_) => ("≤ 0.1 mm".to_string(), "≥ 30 mm".to_string()),
             }
         }
+        ColourBy::GrowthDir => ("grew from".to_string(), "grew to".to_string()),
         _ => return,
     };
     let bar = ui
@@ -60,6 +61,8 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
                 } else if layers.colour_by.lmax_column().is_some() {
                     let mapping = if layers.scale.linear { "linear (0 to the 95th percentile)" } else { "log" };
                     format!("{}, L_max {mapping}; grey: no L_max — click to change the colormap", layers.scale.cmap.name())
+                } else if layers.colour_by == ColourBy::GrowthDir {
+                    format!("{} along each piece of the growth DAG; grey: no direction — click to change the colormap", layers.scale.cmap.name())
                 } else {
                     format!("{} — click to change the colormap", layers.scale.cmap.name())
                 })
