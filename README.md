@@ -13,7 +13,9 @@ on Publish, the store's flow layer. See
 
 - opens `stg_store.h5` read-only (anchor-seg and arc-unit stores) and draws every arc;
 - time slider with dated growth, in frames, UTC, hours since inoculation or since crossing
-  (plate dates from the lab registry `AMF-PlateList`); colour by t_first, width or hyperedge;
+  (plate dates from the lab registry `AMF-PlateList`); colour by t_first, width, hyperedge,
+  S and L_max (from sidecar CSVs) or growth direction (GrAMF's own growth DAG, with
+  chevron arrows as a layer);
 - click to inspect edges, nodes and hyperedges;
 - per-author annotation files `annotations.<author>.h5` (exclude, merge duplicates, roots,
   added edges, T-junction bridges, trails, notes, hyperedge overrides) with undo/redo;
@@ -101,7 +103,10 @@ requests run the same build and tests without releasing.
 src/
   main.rs, lib.rs     entry point
   store/              read-only stg_store.h5 loader, picking; grid (nearest arc), width,
-                      route (trails), detached (arc ends far from their node)
+                      route (trails), detached (arc ends far from their node), split
+                      (T-junction points), straight (hyperedge routing), s_dag (S / L_max
+                      sidecars), growth_dag (growth DAG from activation order)
+  volume/             registered image volume underlay: sidecar, OME-Zarr pyramid
   annotations/        annotations.<author>.h5 model and undo; file (atomic save, load),
                       publish (Publish to store)
   video/              flow videos: runs (folders, sessions), placement, matching, flow
@@ -111,8 +116,11 @@ src/
   settings.rs         ~/.gramf/settings      time.rs  time axis    colour.rs  colour-by
   update.rs           newer-release check
   app/                winit/egui app: actions (files), picking, overlays, window (event loop),
-                      annotate, export_dialog, dev_panel, settings_window, native_menu
+                      annotate, hyperedge_tool, export_dialog, dev_panel, settings_window,
+                      native_menu
     ui/               panels: timeline, inspector, legend
     registration/     Video registration workspace: panels, map
   renderer/           wgpu setup, segment renderer and its vertex layout, 2D camera
+examples/dag_agreement.rs   growth DAG vs reference S_dag CSVs (per-store agreement)
+scripts/              package-macos.sh; py_dag_reference.py (Python reference DAG CSVs)
 ```
