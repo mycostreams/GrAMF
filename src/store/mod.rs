@@ -9,7 +9,7 @@ mod grid;
 pub mod growth_dag;
 mod route;
 mod straight;
-mod s_dag;
+pub mod s_dag;
 mod split;
 mod width;
 
@@ -93,6 +93,8 @@ pub struct Store {
     /// Per edge `[L_max, L_max_apical]` (µm, NaN = none) from the `Lmax.csv` sidecar next to
     /// the store; None without one.
     pub l_max: Option<Vec<[f32; 2]>>,
+    /// Node pairs in that sidecar that are no store edge: the added edges S was computed with.
+    pub s_added: s_dag::NodePairs,
     /// Grid over arc segments for nearest-arc queries; built on first use.
     pub segment_grid: std::sync::OnceLock<SegmentGrid>,
     /// Per arc vertex, its arc length (µm) from its arc's first point; built on first use.
@@ -242,7 +244,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
     for (e, &[u, v]) in edge_nodes.iter().enumerate() {
         edge_by_nodes.entry((u.min(v), u.max(v))).or_insert(e);
     }
-    let s_dag = s_dag::read_s_sidecar(path, &edge_by_nodes, n_edges);
+    let (s_dag, s_added) = s_dag::read_s_sidecar(path, &edge_by_nodes, n_edges).map_or((None, Default::default()), |(s, a)| (Some(s), a));
     let l_max = s_dag::read_lmax_sidecar(path, &edge_by_nodes, n_edges);
     let trails_in_store = match (
         file.dataset("flow_trails_names").and_then(|d| d.read_raw::<hdf5_metno::types::VarLenUnicode>()),
@@ -297,6 +299,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
         flow_in_store,
         s_dag,
         l_max,
+        s_added,
         segment_grid: Default::default(),
         arc_s: Default::default(),
         detached: Default::default(),

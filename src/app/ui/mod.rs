@@ -3,7 +3,7 @@ use super::dev_panel::{self, DevState};
 use super::export_dialog::{self, ExportDialog};
 use super::registration::{self, Registration, Workflow};
 use super::settings_window::{self, SettingsWindow};
-use crate::annotations::{Op, Target};
+use crate::annotations::{Annotations, Op, Target};
 use crate::colour::{Cmap, ColourBy, Scale};
 use crate::renderer::{ImageLayer, ImageStyle};
 use crate::store::Store;
@@ -369,7 +369,7 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             });
         let scale_before = layers.scale;
         if let Some(store) = store {
-            legend(ui, store, layers, timeline);
+            legend(ui, store, layers, timeline, annot.as_deref().map(|st| &st.own));
         }
         actions.colour_changed = layers.colour_by != before || layers.scale != scale_before;
         ui.horizontal(|ui| {
