@@ -83,24 +83,63 @@ struct Queue {
     closed: bool,
 }
 
-struct Source {
+/// One array and its shard-index cache.
+struct Sharded {
     array: Array<FilesystemStore>,
     shards: ArrayShardedReadableExtCache,
 }
 
+impl Sharded {
+    fn open(store: &Arc<FilesystemStore>, path: &str) -> Result<Self, String> {
+        let array = Array::open(store.clone(), &format!("/{path}")).map_err(|e| format!("{path}: {e}"))?;
+        let shards = ArrayShardedReadableExtCache::new(&array);
+        Ok(Self { array, shards })
+    }
+
+    fn chunk<T: zarrs::array::ElementOwned>(&self, t: u64, [x, y]: [u64; 2]) -> Result<Vec<T>, String> {
+        self.array.retrieve_subchunk_opt(&self.shards, &[t, y, x], &CodecOptions::default()).map_err(|e| e.to_string())
+    }
+}
+
+/// A level as stored: plain uint8, or background per plate-motion segment + residual
+/// (`attributes.bgres`, written by amf_temporal_registration's bgres_copy).
+#[allow(clippy::large_enum_variant)] // one per pyramid level
+enum Source {
+    Plain(Sharded),
+    Bgres { background: Sharded, residual: Sharded, segment_of_t: Vec<u64>, step: i16, no_data: i8 },
+}
+
 impl Source {
+    fn frames(&self) -> u64 {
+        match self {
+            Source::Plain(a) | Source::Bgres { residual: a, .. } => a.array.shape()[0],
+        }
+    }
+
     fn read(&self, key: Key) -> Result<Pixels, String> {
-        let [x, y] = key.chunk;
-        let data: Vec<u8> = self
-            .array
-            .retrieve_subchunk_opt(&self.shards, &[key.t as u64, y, x], &CodecOptions::default())
-            .map_err(|e| e.to_string())?;
+        let data: Vec<u8> = match self {
+            Source::Plain(a) => a.chunk(key.t as u64, key.chunk)?,
+            Source::Bgres { background, residual, segment_of_t, step, no_data } => {
+                let segment = *segment_of_t.get(key.t).ok_or("t outside segment_of_t")?;
+                let bg: Vec<u8> = background.chunk(segment, key.chunk)?;
+                let q: Vec<i8> = residual.chunk(key.t as u64, key.chunk)?;
+                decode_bgres(&bg, &q, *step, *no_data)
+            }
+        };
         let mut histogram = Box::new([0; 256]);
         for &v in &data {
             histogram[v as usize] += 1;
         }
         Ok(Pixels { data, histogram })
     }
+}
+
+/// `clip(bg + step * q, 1, 255)`, and 0 (no data) where `q == no_data`.
+fn decode_bgres(bg: &[u8], q: &[i8], step: i16, no_data: i8) -> Vec<u8> {
+    bg.iter()
+        .zip(q)
+        .map(|(&b, &q)| if q == no_data { 0 } else { (b as i16 + step * q as i16).clamp(1, 255) as u8 })
+        .collect()
 }
 
 impl Pyramid {
@@ -118,11 +157,28 @@ impl Pyramid {
         let mut levels = vec![];
         for d in image["datasets"].as_array().into_iter().flatten() {
             let name = d["path"].as_str().ok_or("a pyramid level has no path")?;
-            let array = Array::open(store.clone(), &format!("/{name}")).map_err(|e| format!("level {name}: {e}"))?;
-            levels.push(level(d, &array).map_err(|e| format!("level {name}: {e}")).map(|l| {
-                let shards = ArrayShardedReadableExtCache::new(&array);
-                (l, Source { array, shards })
-            })?);
+            let a = Sharded::open(&store, name).map_err(|e| format!("level {e}"))?;
+            levels.push((level(d, &a.array).map_err(|e| format!("level {name}: {e}"))?, Source::Plain(a)));
+        }
+        let bgres = &attrs["bgres"];
+        if !bgres.is_null() {
+            let err = |e: String| format!("bgres level: {e}");
+            if bgres["format"] != "amf-bgres-1" {
+                return Err(err(format!("format {}; GrAMF reads amf-bgres-1", bgres["format"])));
+            }
+            let path = |key: &str| bgres[key].as_str().ok_or(err(format!("no {key}")));
+            let background = Sharded::open(&store, path("background")?).map_err(err)?;
+            let residual = Sharded::open(&store, path("residual")?).map_err(err)?;
+            let segment_of_t: Vec<u64> = serde_json::from_value(bgres["segment_of_t"].clone()).map_err(|e| err(e.to_string()))?;
+            let step = bgres["step"].as_i64().ok_or(err("no step".into()))? as i16;
+            let no_data = bgres["no_data_code"].as_i64().ok_or(err("no no_data_code".into()))? as i8;
+            let n_segments = background.array.shape()[0];
+            if segment_of_t.len() as u64 != residual.array.shape()[0] || segment_of_t.iter().any(|&s| s >= n_segments) {
+                return Err(err("segment_of_t does not match the arrays".into()));
+            }
+            // background has the level's geometry, and is uint8 with one segment per "t"
+            let l = level(bgres, &background.array).map_err(err)?;
+            levels.push((l, Source::Bgres { background, residual, segment_of_t, step, no_data }));
         }
         if levels.is_empty() {
             return Err("the image has no pyramid levels".into());
@@ -133,7 +189,7 @@ impl Pyramid {
         let meta = &attrs["amf_volume"];
         let frame_ids: Vec<String> =
             meta["frame_ids"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(Into::into)).collect();
-        if sources.iter().any(|s| s.array.shape()[0] != frame_ids.len() as u64) {
+        if sources.iter().any(|s| s.frames() != frame_ids.len() as u64) {
             return Err(format!("the image names {} frame ids, which is not its length in t", frame_ids.len()));
         }
         let queue = Arc::new((Mutex::new(Queue::default()), Condvar::new()));
@@ -267,6 +323,57 @@ mod tests {
         // straddling a corner takes the four around it, and the boxes share edges
         assert_eq!(l.chunks_in([x1 - 1.0, y1 - 1.0], [x1 + 1.0, y1 + 1.0]).len(), 4);
         assert_eq!(l.chunk_um([3, 1])[0], x1);
+    }
+
+    #[test]
+    fn bgres_decodes_background_plus_step_times_residual() {
+        assert_eq!(decode_bgres(&[100, 100, 250, 3, 0], &[0, -3, 2, -1, -128], 7, -128), [100, 79, 255, 1, 0]);
+    }
+
+    /// A plain level 1 plus a bgres level 0 (2 segments), read through the loader thread.
+    #[test]
+    fn reads_a_bgres_level() {
+        use zarrs::array::codec::{ZstdCodec, array_to_bytes::sharding::ShardingCodecBuilder};
+        use zarrs::array::{ArrayBuilder, DataType, data_type};
+        let dir = std::env::temp_dir().join(format!("gramf_bgres_{}", std::process::id()));
+        let store = Arc::new(FilesystemStore::new(&dir).unwrap());
+        let n = |v| std::num::NonZeroU64::new(v).unwrap();
+        let make = |path: &str, shape: Vec<u64>, dtype: DataType, fill: zarrs::array::FillValue| {
+            let mut sharding = ShardingCodecBuilder::new(vec![n(1), n(4), n(4)], &dtype);
+            sharding.bytes_to_bytes_codecs(vec![Arc::new(ZstdCodec::new(3, false))]);
+            let a = ArrayBuilder::new(shape, vec![1, 8, 8], dtype, fill).array_to_bytes_codec(sharding.build_arc()).build(store.clone(), path).unwrap();
+            a.store_metadata().unwrap();
+            a
+        };
+        let bg = make("/0/background", vec![2, 8, 8], data_type::uint8(), 0u8.into());
+        let q = make("/0/residual", vec![3, 8, 8], data_type::int8(), (-128i8).into());
+        make("/1", vec![3, 4, 4], data_type::uint8(), 0u8.into());
+        bg.store_chunk(&[1, 0, 0], vec![100u8; 64]).unwrap();
+        let mut res = vec![2i8; 64];
+        res[1] = -128;
+        q.store_chunk(&[2, 0, 0], res).unwrap();
+        let transforms = |s: f64| serde_json::json!([{"type": "scale", "scale": [1, s, s]}, {"type": "translation", "translation": [0, s / 2.0, s / 2.0]}]);
+        let root = serde_json::json!({"zarr_format": 3, "node_type": "group", "attributes": {
+            "ome": {"version": "0.5", "multiscales": [{"axes": [{"name": "t"}, {"name": "y"}, {"name": "x"}], "datasets": [
+                {"path": "1", "coordinateTransformations": transforms(2.0)}]}]},
+            "bgres": {"format": "amf-bgres-1", "path": "0", "k": 3, "step": 7, "segment_of_t": [0, 1, 1], "no_data_code": -128,
+                      "background": "0/background", "residual": "0/residual", "coordinateTransformations": transforms(1.0)},
+            "amf_volume": {"frame_ids": ["a", "b", "c"]}}});
+        std::fs::write(dir.join("zarr.json"), root.to_string()).unwrap();
+
+        let p = Pyramid::open(&dir).unwrap();
+        assert_eq!(p.levels.iter().map(|l| l.um_per_px).collect::<Vec<_>>(), [1.0, 2.0]);
+        assert_eq!(p.levels[0], Level { um_per_px: 1.0, corner_um: [0.0, 0.0], size: [8, 8], chunk: [4, 4] });
+        let key = Key { level: 0, t: 2, chunk: [0, 0] };
+        p.request(vec![key]);
+        let (_, pixels) = p.done.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        let data = pixels.unwrap().data;
+        assert_eq!(&data[..3], [114, 0, 114]);
+        // t = 1 has no residual stored: no data everywhere
+        p.request(vec![Key { t: 1, ..key }]);
+        let (_, empty) = p.done.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(empty.unwrap().histogram[0], 16);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Reads a tiny sharded zstd pyramid written by zarrs itself, through the loader thread.
