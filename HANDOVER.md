@@ -1,5 +1,5 @@
 # Handover — native growth DAG (#56): stage 1 and the direction layer
-**State: #50 stage 1 and #52 done on `feat/growth-dag` (PR open, not merged); #51 hand corrections next; nothing uncommitted.**
+**State: #50 stage 1 and #52 done and merged to main (#58, 22 Dec); #51 hand corrections next.**
 
 ## 1. What is done
 - PR #49 (L_max sidecar layer) merged to main (f19cce5).
@@ -43,14 +43,13 @@
   porting. Score each against #51 corrections before porting it.
 
 ## 5. Remaining steps
-1. Merge the `feat/growth-dag` PR.
-2. #51: hand-set orientations (annotation group keyed by edge_id plus s range for arc pieces) and added edges joining
+1. #51: hand-set orientations (annotation group keyed by edge_id plus s range for arc pieces) and added edges joining
    the DAG; refuse cycles; mark hand-set pieces on the #52 layer.
-3. `dag_agreement` mode that scores rule variants against the corrections.
-4. #57, then #53/#54 (native L_max/S on the DAG), #55 live recompute.
+2. `dag_agreement` mode that scores rule variants against the corrections.
+3. #57, then #53/#54 (native L_max/S on the DAG), #55 live recompute.
 
 ## 6. Verification status
-- `cargo test --lib`: 68 passed (new: growth_dag ×3, direction-colour wrap, overlay `along`).
-- Clippy: no warnings in the new code; the pre-existing ones are untouched. `cargo fmt` differs repo-wide, as on main.
+- `cargo test --lib`: 70 passed. `cargo clippy --all-targets` has no warnings and `cargo fmt --check` passes
+  (`rustfmt.toml`: width 140, compact wrapping).
 - Seen on screen by Simon: chevrons and the CET-C2 direction map on PNF2307A072_t37_arc2110. Whole-plate speed with
   arrows on was not timed.
