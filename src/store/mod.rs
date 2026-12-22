@@ -6,6 +6,7 @@ use std::path::Path;
 
 mod detached;
 mod grid;
+pub mod growth_dag;
 mod route;
 mod straight;
 mod s_dag;

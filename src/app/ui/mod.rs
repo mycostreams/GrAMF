@@ -53,6 +53,8 @@ pub struct Layers {
     pub right_open: bool,
     pub node_ids: bool,
     pub hyperedge_ids: bool,
+    /// Arrows along each piece of the growth DAG, parent end to child end.
+    pub growth_arrows: bool,
     /// The registered image under the graph.
     pub image: ImageStyle,
 }
@@ -68,6 +70,7 @@ impl Default for Layers {
             right_open: true,
             node_ids: false,
             hyperedge_ids: false,
+            growth_arrows: false,
             image: ImageStyle::default(),
         }
     }
@@ -109,6 +112,8 @@ pub struct FrameState<'a> {
     /// The plate's video runs, once their folder is chosen.
     pub reg: Option<&'a mut Registration>,
     pub image: &'a ImageLayer,
+    /// Too many growth arrows in view to draw.
+    pub growth_arrows_hidden: bool,
 }
 
 /// What the user asked for this frame; acted on outside the egui closure.
@@ -146,7 +151,7 @@ pub struct UiActions {
 }
 
 pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
-    let FrameState { title, status, timeline, layers, store, selection, labels, mut annot, overlay, confirm, export, dev, update, raw, boxed, reveal, settings_window, unreachable_trails, map_texts, workflow, added_segments, mut reg, image } =
+    let FrameState { title, status, timeline, layers, store, selection, labels, mut annot, overlay, confirm, export, dev, update, raw, boxed, reveal, settings_window, unreachable_trails, map_texts, workflow, added_segments, mut reg, image, growth_arrows_hidden } =
         frame;
     let registering = *workflow == Workflow::Registration;
     let mut actions = UiActions::default();
@@ -379,6 +384,12 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
         if (layers.node_ids || layers.hyperedge_ids) && labels.is_none() {
             ui.label(egui::RichText::new("zoom in to see ids").weak());
         }
+        ui.checkbox(&mut layers.growth_arrows, "Growth direction").on_hover_text(
+            "arrows from the end each piece grew from; orange: no direction. Roots: yours, else the store's",
+        );
+        if layers.growth_arrows && growth_arrows_hidden {
+            ui.label(egui::RichText::new("zoom in to see arrows").weak());
+        }
         if let (Some(st), Some(store)) = (annot.as_deref_mut(), store) {
             ui.separator();
             let time = timeline.map_or(f32::INFINITY, |t| t.index as f32);
@@ -454,6 +465,9 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             egui::FontId::proportional(15.0),
             egui::Color32::YELLOW,
         );
+    }
+    if layers.colour_by == ColourBy::GrowthDir && store.is_some() && !registering {
+        legend::direction_wheel(&painter, map.right_top() + egui::vec2(-48.0, 44.0));
     }
     if let Some(labels) = labels {
         for (pos, text) in labels {

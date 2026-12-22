@@ -309,6 +309,13 @@ impl ApplicationHandler for App {
                 if let Some(store) = self.store.as_ref() {
                     overlay.extend(detached_overlay(store, renderer, to_pt));
                 }
+                let mut growth_arrows_hidden = false;
+                if let (true, Some(store), Some((_, dag))) = (self.layers.growth_arrows, self.store.as_ref(), self.growth_dag.as_ref()) {
+                    match growth_overlay(store, dag, renderer, to_pt) {
+                        Some(shapes) => overlay.extend(shapes),
+                        None => growth_arrows_hidden = true,
+                    }
+                }
                 if let (false, Some(store), Some(st)) = (registering, self.store.as_ref(), self.annot.as_ref()) {
                     let cursor = [self.cursor.x as f32, self.cursor.y as f32];
                     let (trail_shapes, texts) = trail_overlay(store, st, &self.trail_routes, renderer, ppp);
@@ -377,6 +384,7 @@ impl ApplicationHandler for App {
                             added_segments: &added_segments,
                             reg: self.reg.as_mut(),
                             image: &renderer.image,
+                            growth_arrows_hidden,
                         },
                     );
                 });

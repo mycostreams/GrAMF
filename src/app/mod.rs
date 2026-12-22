@@ -14,7 +14,7 @@ mod picking;
 mod window;
 
 use actions::reveal_in_file_manager;
-use overlays::{detached_overlay, hyperedge_overlay, id_labels, tool_overlay, trail_overlay};
+use overlays::{detached_overlay, growth_overlay, hyperedge_overlay, id_labels, tool_overlay, trail_overlay};
 
 use crate::annotations::{self, AddedEdge, Annotations, Op, SplitNode};
 use crate::colour::vertex_colours;
@@ -92,6 +92,8 @@ pub struct App {
     reveal: Option<PathBuf>,
     /// What the per-edge style table was last built for: (timepoint, colour mode, scale).
     style_key: Option<(Option<usize>, crate::colour::ColourBy, crate::colour::Scale)>,
+    /// The growth DAG and the roots it was built from, while a layer shows it.
+    growth_dag: Option<(Vec<i64>, crate::store::growth_dag::GrowthDag)>,
     reference_width: f32,
     update_check: Option<std::sync::mpsc::Receiver<String>>,
     #[cfg(target_os = "macos")]
@@ -131,19 +133,7 @@ impl App {
 
     fn apply(&mut self, actions: ui::UiActions) {
         if actions.colour_changed || actions.evidence_toggled {
-            if let (Some(renderer), Some(store)) = (self.renderer.as_mut(), self.store.as_ref()) {
-                let colours = if self.dev.evidence_on {
-                    vec![DIM; store.arcs.points.len()]
-                } else {
-                    vertex_colours(store, self.layers.colour_by, self.layers.scale, store.timepoints.len())
-                };
-                renderer.set_colours(store, &colours);
-                if !self.dev.evidence_on {
-                    renderer.set_evidence(store, &[]);
-                }
-                self.dev.evidence_frame = None;
-                self.select(self.selection); // set_colours drops the highlight
-            }
+            self.recolour();
         }
         if actions.select.is_some() {
             self.select(actions.select);
@@ -229,6 +219,41 @@ impl App {
                 .add_filter("STG store", &["h5"])
                 .pick_file();
         }
+        if self.refresh_growth_dag() && self.layers.colour_by == crate::colour::ColourBy::GrowthDir {
+            self.recolour();
+        }
+    }
+
+    /// Vertex colours for the current colour mode (dimmed under the evidence overlay).
+    fn recolour(&mut self) {
+        let (Some(renderer), Some(store)) = (self.renderer.as_mut(), self.store.as_ref()) else { return };
+        let colours = if self.dev.evidence_on {
+            vec![DIM; store.arcs.points.len()]
+        } else {
+            let dag = self.growth_dag.as_ref().map(|d| &d.1);
+            vertex_colours(store, self.layers.colour_by, self.layers.scale, store.timepoints.len(), dag)
+        };
+        renderer.set_colours(store, &colours);
+        if !self.dev.evidence_on {
+            renderer.set_evidence(store, &[]);
+        }
+        self.dev.evidence_frame = None;
+        self.select(self.selection); // set_colours drops the highlight
+    }
+
+    /// Builds the growth DAG when a layer shows it and the roots it was built from changed
+    /// (the user's own roots, else the store's `/root_nodes`). True when it was rebuilt.
+    fn refresh_growth_dag(&mut self) -> bool {
+        let shown = self.layers.growth_arrows || self.layers.colour_by == crate::colour::ColourBy::GrowthDir;
+        let Some(store) = self.store.as_ref().filter(|_| shown) else { return false };
+        let own: Vec<i64> = self.annot.as_ref().map(|st| st.own.roots.iter().copied().collect()).unwrap_or_default();
+        let roots = if own.is_empty() { store.root_nodes.clone() } else { own };
+        if self.growth_dag.as_ref().is_some_and(|d| d.0 == roots) {
+            return false;
+        }
+        let dag = crate::store::growth_dag::build(store, &roots);
+        self.growth_dag = Some((roots, dag));
+        true
     }
 }
 
