@@ -18,11 +18,11 @@ use overlays::{detached_overlay, growth_overlay, hyperedge_overlay, id_labels, t
 
 use crate::annotations::{self, AddedEdge, Annotations, Op, SplitNode};
 use crate::colour::vertex_colours;
-use annotate::{AnnotationState, Pending, Tool};
 use crate::registry;
 use crate::renderer::AppRenderer;
 use crate::store::Store;
 use crate::time::TimeAxis;
+use annotate::{AnnotationState, Pending, Tool};
 use egui_winit::State;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,10 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Theme, Window, WindowId};
+
+/// Routed trails per (author, name): the waypoints and added-edge count they were routed
+/// with, and the node path (`None`: no path).
+type TrailRoutes = HashMap<(String, String), (Vec<i64>, usize, Option<Vec<i64>>)>;
 
 #[derive(Default)]
 pub struct App {
@@ -72,9 +76,7 @@ pub struct App {
     workflow: registration::Workflow,
     /// The open plate's video runs (Video registration workflow), once the user has chosen their folder.
     reg: Option<registration::Registration>,
-    /// Routed trails per (author, name): the waypoints and added-edge count they were routed
-    /// with, and the node path (`None`: no path).
-    trail_routes: HashMap<(String, String), (Vec<i64>, usize, Option<Vec<i64>>)>,
+    trail_routes: TrailRoutes,
     /// Raw rows for an edge, loaded while the inspector's Raw rows section is open.
     raw: Option<(usize, Vec<crate::devtools::RawTable>)>,
     raw_wanted: bool,
@@ -119,12 +121,7 @@ const LINE_PX: f32 = 40.0;
 
 impl App {
     pub fn new(open: Option<PathBuf>, volume: Option<PathBuf>) -> Self {
-        Self {
-            pending_open: open,
-            pending_volume: volume,
-            settings: crate::settings::Settings::load(),
-            ..Default::default()
-        }
+        Self { pending_open: open, pending_volume: volume, settings: crate::settings::Settings::load(), ..Default::default() }
     }
 
     fn dirty(&self) -> bool {
@@ -158,14 +155,14 @@ impl App {
         if let Some(new) = actions.settings_saved {
             self.apply_settings(new);
         }
-        if let Some(choice) = actions.choice {
-            if let Some(pending) = self.confirm.take() {
-                match choice {
-                    annotate::Choice::Save if self.save_annotations() => self.proceed(pending),
-                    annotate::Choice::Save => self.confirm = Some(pending), // save failed: ask again
-                    annotate::Choice::Discard => self.proceed(pending),
-                    annotate::Choice::Cancel => (),
-                }
+        if let Some(choice) = actions.choice
+            && let Some(pending) = self.confirm.take()
+        {
+            match choice {
+                annotate::Choice::Save if self.save_annotations() => self.proceed(pending),
+                annotate::Choice::Save => self.confirm = Some(pending), // save failed: ask again
+                annotate::Choice::Discard => self.proceed(pending),
+                annotate::Choice::Cancel => (),
             }
         }
         if actions.export {
@@ -200,10 +197,10 @@ impl App {
                 _ => (),
             }
         }
-        if actions.zoom_selection {
-            if let (Some((min, max)), Some(renderer)) = (self.selection_bounds(), self.renderer.as_mut()) {
-                renderer.fit_to(min, max);
-            }
+        if actions.zoom_selection
+            && let (Some((min, max)), Some(renderer)) = (self.selection_bounds(), self.renderer.as_mut())
+        {
+            renderer.fit_to(min, max);
         }
         if actions.open_volume {
             self.choose_volume();
@@ -215,9 +212,7 @@ impl App {
             }
         }
         if actions.open {
-            self.pending_open = rfd::FileDialog::new()
-                .add_filter("STG store", &["h5"])
-                .pick_file();
+            self.pending_open = rfd::FileDialog::new().add_filter("STG store", &["h5"]).pick_file();
         }
         if self.refresh_growth_dag() && self.layers.colour_by == crate::colour::ColourBy::GrowthDir {
             self.recolour();
@@ -272,8 +267,5 @@ fn ms(since: Instant) -> f64 {
 fn added_segments(store: &Store, annot: Option<&AnnotationState>) -> Vec<crate::video::matching::AddedSegment> {
     let Some(own) = annot.map(|st| &st.own) else { return vec![] };
     let pos = |id: &i64| own.node_at(store, *id).map(|x| x.0);
-    own.added
-        .iter()
-        .filter_map(|e| Some(crate::video::matching::AddedSegment { id: e.id, a: pos(&e.u)?, b: pos(&e.v)? }))
-        .collect()
+    own.added.iter().filter_map(|e| Some(crate::video::matching::AddedSegment { id: e.id, a: pos(&e.u)?, b: pos(&e.v)? })).collect()
 }

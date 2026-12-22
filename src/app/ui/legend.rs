@@ -60,7 +60,10 @@ pub(super) fn legend(ui: &mut egui::Ui, store: &Store, layers: &mut Layers, time
             let size = egui::vec2((ui.available_width() - 28.0).clamp(60.0, 160.0), 10.0);
             let bar = colour_bar(ui, layers.scale, size, egui::Sense::click())
                 .on_hover_text(if layers.colour_by.s_column().is_some() {
-                    format!("{}, ln S; dashed: v_b knee S0 = 1.4×10⁵ µm²; grey: no S — click to change the colormap", layers.scale.cmap.name())
+                    format!(
+                        "{}, ln S; dashed: v_b knee S0 = 1.4×10⁵ µm²; grey: no S — click to change the colormap",
+                        layers.scale.cmap.name()
+                    )
                 } else if layers.colour_by.lmax_column().is_some() {
                     let mapping = if layers.scale.linear { "linear (0 to the 95th percentile)" } else { "log" };
                     format!("{}, L_max {mapping}; grey: no L_max — click to change the colormap", layers.scale.cmap.name())
@@ -145,7 +148,17 @@ pub(super) fn direction_wheel(painter: &egui::Painter, centre: egui::Pos2) {
         let at = |a: f32, r: f32| centre + egui::vec2(a.cos(), a.sin()) * r;
         let [r, g, b, _] = crate::colour::direction_colour(a(k as f32 + 0.5));
         let colour = egui::Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8);
-        painter.add(egui::Shape::convex_polygon(vec![at(a0, r_in), at(a0, r_out), at(a1, r_out), at(a1, r_in)], colour, egui::Stroke::NONE));
+        painter.add(egui::Shape::convex_polygon(
+            vec![at(a0, r_in), at(a0, r_out), at(a1, r_out), at(a1, r_in)],
+            colour,
+            egui::Stroke::NONE,
+        ));
     }
-    painter.text(centre + egui::vec2(0.0, r_out + 6.0), egui::Align2::CENTER_TOP, "growth direction", egui::FontId::proportional(11.0), egui::Color32::WHITE);
+    painter.text(
+        centre + egui::vec2(0.0, r_out + 6.0),
+        egui::Align2::CENTER_TOP,
+        "growth direction",
+        egui::FontId::proportional(11.0),
+        egui::Color32::WHITE,
+    );
 }

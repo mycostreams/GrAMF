@@ -18,10 +18,10 @@ pub fn spawn_check() -> Receiver<String> {
                 .call()
                 .ok()
                 .and_then(|mut r| r.body_mut().read_to_string().ok());
-            if let Some(tag) = body.as_deref().and_then(tag_name) {
-                if is_newer(&tag, env!("CARGO_PKG_VERSION")) {
-                    let _ = tx.send(tag);
-                }
+            if let Some(tag) = body.as_deref().and_then(tag_name)
+                && is_newer(&tag, env!("CARGO_PKG_VERSION"))
+            {
+                let _ = tx.send(tag);
             }
         });
     }

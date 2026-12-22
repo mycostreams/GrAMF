@@ -53,11 +53,7 @@ impl SegmentGrid {
 }
 
 pub(super) fn nearest(items: impl Iterator<Item = usize>, d2: impl Fn(usize) -> f32, radius: f32) -> Option<usize> {
-    items
-        .map(|i| (i, d2(i)))
-        .filter(|&(_, d)| d <= radius * radius)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+    items.map(|i| (i, d2(i))).filter(|&(_, d)| d <= radius * radius).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
 }
 
 pub(super) fn dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
@@ -67,11 +63,7 @@ pub(super) fn dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
 pub fn segment_dist2(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let ab = [b[0] - a[0], b[1] - a[1]];
     let len2 = ab[0] * ab[0] + ab[1] * ab[1];
-    let s = if len2 > 0.0 {
-        (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+    let s = if len2 > 0.0 { (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / len2).clamp(0.0, 1.0) } else { 0.0 };
     dist2(p, [a[0] + s * ab[0], a[1] + s * ab[1]])
 }
 

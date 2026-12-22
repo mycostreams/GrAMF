@@ -51,7 +51,13 @@ impl GrowthDag {
         w.iter()
             .enumerate()
             .map(|(e, &x)| {
-                let s = if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 };
+                let s = if x > 0.0 {
+                    1
+                } else if x < 0.0 {
+                    -1
+                } else {
+                    0
+                };
                 if store.arc_reversed(e) { -s } else { s }
             })
             .collect()
@@ -76,7 +82,13 @@ impl GrowthDag {
                     hi += 1;
                 }
                 // a window inside one long segment: take that segment
-                let (a, b) = if lo < hi { (lo, hi) } else if v + 1 < r.end { (v, v + 1) } else { (v - 1, v) };
+                let (a, b) = if lo < hi {
+                    (lo, hi)
+                } else if v + 1 < r.end {
+                    (v, v + 1)
+                } else {
+                    (v - 1, v)
+                };
                 let (dx, dy) = (pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]);
                 out[v] = if d > 0 { dy.atan2(dx) } else { (-dy).atan2(-dx) };
             }
@@ -165,11 +177,7 @@ fn orient(ends: &[[usize; 2]], pieces: &[DagPiece], ids: &[i64], pos: &[[f32; 2]
     let mut seeds: Vec<usize> = (0..ends.len()).filter(|&p| ends[p].iter().any(|n| root_rows.contains(n))).collect();
     let near_root = |n: usize| {
         let q = pos[n];
-        root_rows
-            .iter()
-            .map(|&r| ((pos[r][0] - q[0]) as f64).hypot((pos[r][1] - q[1]) as f64))
-            .reduce(f64::min)
-            .unwrap_or(0.0) // no roots at all: no tie-break
+        root_rows.iter().map(|&r| ((pos[r][0] - q[0]) as f64).hypot((pos[r][1] - q[1]) as f64)).reduce(f64::min).unwrap_or(0.0) // no roots at all: no tie-break
     };
     let mut seen = vec![false; n_nodes];
     for start in 0..n_nodes {

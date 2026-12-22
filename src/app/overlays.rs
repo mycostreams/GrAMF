@@ -11,7 +11,7 @@ const TRAIL: egui::Color32 = egui::Color32::from_rgb(235, 90, 210);
 pub(super) fn trail_overlay(
     store: &Store,
     st: &AnnotationState,
-    routes: &HashMap<(String, String), (Vec<i64>, usize, Option<Vec<i64>>)>,
+    routes: &TrailRoutes,
     renderer: &AppRenderer,
     ppp: f32,
 ) -> (Vec<egui::Shape>, Vec<(egui::Pos2, String, egui::Color32)>) {
@@ -27,9 +27,20 @@ pub(super) fn trail_overlay(
         let colour = if own { TRAIL } else { Color32::from_rgba_unmultiplied(235, 90, 210, 110) };
         for (name, waypoints) in &a.trails {
             let active = own && st.active_trail.as_deref() == Some(name.as_str());
-            let stroke = Stroke::new(if active { 4.0 } else if own { 3.0 } else { 2.0 }, colour);
+            let stroke = Stroke::new(
+                if active {
+                    4.0
+                } else if own {
+                    3.0
+                } else {
+                    2.0
+                },
+                colour,
+            );
             match routes.get(&(a.author.clone(), name.clone())).and_then(|r| r.2.as_ref()) {
-                Some(path) => shapes.push(Shape::line(store.path_polyline(path, &a.split_pieces(store)).into_iter().map(to_pt).collect(), stroke)),
+                Some(path) => {
+                    shapes.push(Shape::line(store.path_polyline(path, &a.split_pieces(store)).into_iter().map(to_pt).collect(), stroke))
+                }
                 None => {
                     let points: Vec<egui::Pos2> = waypoints.iter().filter_map(pos).map(to_pt).collect();
                     shapes.extend(Shape::dashed_line(&points, stroke, 5.0, 5.0));
@@ -68,7 +79,16 @@ pub(super) fn hyperedge_overlay(
             let [r, g, b, _] = crate::colour::id_colour(id).map(|c| (c * 255.0) as u8);
             let colour = Color32::from_rgba_unmultiplied(r, g, b, if own { 230 } else { 110 });
             let active = own && st.active_hyperedge == Some(id);
-            let stroke = Stroke::new(if active { 5.0f32 } else if own { 3.5 } else { 2.0 }, colour);
+            let stroke = Stroke::new(
+                if active {
+                    5.0f32
+                } else if own {
+                    3.5
+                } else {
+                    2.0
+                },
+                colour,
+            );
             let pieces = super::hyperedge_tool::pieces(store, a, h);
             for (_, pts) in pieces.iter().filter(|(te, _)| *te <= t) {
                 shapes.push(Shape::line(pts.iter().copied().map(to_pt).collect(), stroke));
@@ -79,10 +99,8 @@ pub(super) fn hyperedge_overlay(
                 texts.push((to_pt(base) + egui::vec2(8.0, -10.0), label, colour));
                 shapes.push(Shape::circle_filled(to_pt(base), if active { 5.0 } else { 3.0 }, colour));
             }
-            if active {
-                if let Some(tip) = pos(h.tip()) {
-                    shapes.push(Shape::circle_stroke(to_pt(tip), 7.0, Stroke::new(2.0f32, Color32::WHITE)));
-                }
+            if active && let Some(tip) = pos(h.tip()) {
+                shapes.push(Shape::circle_stroke(to_pt(tip), 7.0, Stroke::new(2.0f32, Color32::WHITE)));
             }
         }
     }

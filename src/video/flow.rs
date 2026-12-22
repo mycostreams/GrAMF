@@ -48,13 +48,12 @@ pub fn read(run_dir: &Path) -> Result<RunFlow, String> {
         let int = |i: usize| row.get_int(ints[i]).map(i64::from).unwrap_or(-1);
         let edge = [int(0), int(1), int(2)];
         let dir = [int(3), int(4), int(5)];
-        if let Some(c) = per_frame_ratio {
-            if let Ok(r) = row.get_float(c) {
-                if r.is_finite() {
-                    let e = ratio_sums.entry((edge, dir)).or_default();
-                    *e = (e.0 + r as f64, e.1 + 1);
-                }
-            }
+        if let Some(c) = per_frame_ratio
+            && let Ok(r) = row.get_float(c)
+            && r.is_finite()
+        {
+            let e = ratio_sums.entry((edge, dir)).or_default();
+            *e = (e.0 + r as f64, e.1 + 1);
         }
         let dirs = out.entry(edge).or_default();
         if dirs.iter().any(|d| d.dir == dir) {
@@ -71,10 +70,10 @@ pub fn read(run_dir: &Path) -> Result<RunFlow, String> {
             if d.values[1] > d.values[2] {
                 d.values.swap(1, 2);
             }
-            if d.values[3].is_nan() {
-                if let Some((sum, n)) = ratio_sums.get(&(*edge, d.dir)).filter(|x| x.1 > 0) {
-                    d.values[3] = sum / *n as f64;
-                }
+            if d.values[3].is_nan()
+                && let Some((sum, n)) = ratio_sums.get(&(*edge, d.dir)).filter(|x| x.1 > 0)
+            {
+                d.values[3] = sum / *n as f64;
             }
         }
     }

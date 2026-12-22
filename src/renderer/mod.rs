@@ -1,14 +1,14 @@
-mod graph_renderer;
-mod image_layer;
 mod camera;
 mod gpu;
+mod graph_renderer;
+mod image_layer;
 mod vertex;
 use crate::renderer::gpu::Gpu;
 use egui_wgpu::{Renderer as EguiRenderer, ScreenDescriptor, wgpu};
-use web_time::Duration;
 use graph_renderer::GraphRenderer;
 pub use graph_renderer::LineStyle;
 pub use image_layer::{ImageLayer, ImageStyle};
+use web_time::Duration;
 
 /// The `AppRenderer` struct is responsible for managing the GPU, depth texture, egui renderer, and 3D scene. It handles rendering frames, resizing, and updating the scene based on time and aspect ratio.
 pub struct AppRenderer {
@@ -34,22 +34,14 @@ impl AppRenderer {
     const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
     /// Asynchronously creates a new `AppRenderer` instance by initializing the GPU, depth texture, egui renderer, and 3D scene based on the provided window and dimensions.
-    pub async fn new(
-        window: impl Into<wgpu::SurfaceTarget<'static>>,
-        width: u32,
-        height: u32,
-    ) -> Self {
+    pub async fn new(window: impl Into<wgpu::SurfaceTarget<'static>>, width: u32, height: u32) -> Self {
         let gpu = Gpu::new_async(window, width, height).await;
         let depth_texture_view = gpu.create_depth_texture(width, height);
 
         let egui_renderer = EguiRenderer::new(
             &gpu.device,
             gpu.surface_config.format,
-            egui_wgpu::RendererOptions {
-                depth_stencil_format: Some(Self::DEPTH_FORMAT),
-                msaa_samples: 1,
-                ..Default::default()
-            },
+            egui_wgpu::RendererOptions { depth_stencil_format: Some(Self::DEPTH_FORMAT), msaa_samples: 1, ..Default::default() },
         );
 
         let graph_renderer = GraphRenderer::new(&gpu.device, gpu.surface_format);
@@ -78,13 +70,11 @@ impl AppRenderer {
 
     /// Re-uploads the graph with new per-vertex colours (also clears the selection).
     pub fn set_colours(&mut self, store: &crate::store::Store, colours: &[[f32; 4]]) {
-        self.graph_renderer
-            .set_arcs(&self.gpu.device, &store.arcs, &store.vertex_t, colours);
+        self.graph_renderer.set_arcs(&self.gpu.device, &store.arcs, &store.vertex_t, colours);
     }
 
     pub fn set_selection(&mut self, store: &crate::store::Store, edges: &[usize]) {
-        self.graph_renderer
-            .set_selection(&self.gpu.device, &store.arcs, &store.vertex_t, edges);
+        self.graph_renderer.set_selection(&self.gpu.device, &store.arcs, &store.vertex_t, edges);
     }
 
     /// Per-edge `[r, g, b, width_um]` at the current timepoint.
@@ -122,10 +112,7 @@ impl AppRenderer {
 
     /// Clamped to the surface: egui can report a rect slightly past it while resizing.
     pub fn set_map_rect(&mut self, rect: [f32; 4]) {
-        let (sw, sh) = (
-            self.gpu.surface_config.width as f32,
-            self.gpu.surface_config.height as f32,
-        );
+        let (sw, sh) = (self.gpu.surface_config.width as f32, self.gpu.surface_config.height as f32);
         let x = rect[0].clamp(0.0, sw - 1.0);
         let y = rect[1].clamp(0.0, sh - 1.0);
         self.map_rect = [x, y, rect[2].clamp(1.0, sw - x), rect[3].clamp(1.0, sh - y)];
@@ -201,41 +188,25 @@ impl AppRenderer {
         self.image.update(&self.gpu.device, &self.gpu.queue, &view, &mut self.image_style);
 
         for (id, image_delta) in &textures_delta.set {
-            self.egui_renderer
-                .update_texture(&self.gpu.device, &self.gpu.queue, *id, image_delta);
+            self.egui_renderer.update_texture(&self.gpu.device, &self.gpu.queue, *id, image_delta);
         }
 
         for id in &textures_delta.free {
             self.egui_renderer.free_texture(id);
         }
 
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Render Encoder"),
-            });
+        let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Render Encoder") });
 
         // Update the egui renderer's buffers with the current paint jobs and screen descriptor before rendering
-        self.egui_renderer.update_buffers(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &mut encoder,
-            &paint_jobs,
-            &screen_descriptor,
-        );
+        self.egui_renderer.update_buffers(&self.gpu.device, &self.gpu.queue, &mut encoder, &paint_jobs, &screen_descriptor);
 
         // Acquire the current surface texture for rendering, handling potential errors such as outdated or occluded surfaces by reconfiguring or returning early as needed
         let surface_texture = match self.gpu.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated => {
-                self.gpu
-                    .surface
-                    .configure(&self.gpu.device, &self.gpu.surface_config);
+                self.gpu.surface.configure(&self.gpu.device, &self.gpu.surface_config);
                 match self.gpu.surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(frame)
-                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                    wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
                     wgpu::CurrentSurfaceTexture::Occluded => return Self::skip_frame(&self.gpu.queue, encoder),
                     other => {
                         panic!("Failed to get surface texture after reconfiguration: {other:?}")
@@ -247,20 +218,17 @@ impl AppRenderer {
         };
 
         // Create a texture view from the acquired surface texture to be used as the render target for the render pass
-        let surface_texture_view =
-            surface_texture
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor {
-                    label: wgpu::Label::default(),
-                    aspect: wgpu::TextureAspect::default(),
-                    format: Some(self.gpu.surface_format),
-                    dimension: None,
-                    base_mip_level: 0,
-                    mip_level_count: None,
-                    base_array_layer: 0,
-                    array_layer_count: None,
-                    usage: None,
-                });
+        let surface_texture_view = surface_texture.texture.create_view(&wgpu::TextureViewDescriptor {
+            label: wgpu::Label::default(),
+            aspect: wgpu::TextureAspect::default(),
+            format: Some(self.gpu.surface_format),
+            dimension: None,
+            base_mip_level: 0,
+            mip_level_count: None,
+            base_array_layer: 0,
+            array_layer_count: None,
+            usage: None,
+        });
 
         encoder.insert_debug_marker("Render scene");
 
@@ -273,12 +241,7 @@ impl AppRenderer {
                     view: &surface_texture_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.05,
-                            g: 0.06,
-                            b: 0.07,
-                            a: 1.0,
-                        }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.05, g: 0.06, b: 0.07, a: 1.0 }),
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -286,10 +249,7 @@ impl AppRenderer {
                 // Set up the depth attachment to use the depth texture view, clearing it to a default depth value at the start of the pass
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_texture_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -304,11 +264,7 @@ impl AppRenderer {
             self.graph_renderer.render(&mut render_pass);
 
             // Render the egui UI on top of the 3D scene
-            self.egui_renderer.render(
-                &mut render_pass.forget_lifetime(),
-                &paint_jobs,
-                &screen_descriptor,
-            );
+            self.egui_renderer.render(&mut render_pass.forget_lifetime(), &paint_jobs, &screen_descriptor);
         }
 
         self.gpu.queue.submit(std::iter::once(encoder.finish()));

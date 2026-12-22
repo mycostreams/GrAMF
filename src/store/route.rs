@@ -62,7 +62,15 @@ impl Store {
         // a store node, or a split node: its point on the arc it splits
         let pos = |id: &i64| {
             self.node_index.get(id).map(|&n| self.node_pos[n]).or_else(|| {
-                let (p, s) = pieces.iter().find_map(|p| if p.a == *id { Some((p, p.s_a)) } else if p.b == *id { Some((p, p.s_b)) } else { None })?;
+                let (p, s) = pieces.iter().find_map(|p| {
+                    if p.a == *id {
+                        Some((p, p.s_a))
+                    } else if p.b == *id {
+                        Some((p, p.s_b))
+                    } else {
+                        None
+                    }
+                })?;
                 self.point_at_s(p.edge, s)
             })
         };

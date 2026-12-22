@@ -17,18 +17,8 @@ pub struct Timeline {
 impl Timeline {
     /// Starts on the last frame, so a freshly opened plate shows its whole network.
     pub fn new(axis: TimeAxis) -> Self {
-        let unit = if axis.available(TimeUnit::HoursSinceInoculation) {
-            TimeUnit::HoursSinceInoculation
-        } else {
-            TimeUnit::Utc
-        };
-        Self {
-            index: axis.len() - 1,
-            axis,
-            unit,
-            playing: false,
-            play_accum: 0.0,
-        }
+        let unit = if axis.available(TimeUnit::HoursSinceInoculation) { TimeUnit::HoursSinceInoculation } else { TimeUnit::Utc };
+        Self { index: axis.len() - 1, axis, unit, playing: false, play_accum: 0.0 }
     }
 
     pub fn step(&mut self, delta: isize) {
@@ -85,15 +75,13 @@ pub(super) fn timeline_bar(ui: &mut egui::Ui, timeline: &mut Timeline) {
                 .on_hover_text("quality weight 0: the pipeline judged this frame faulty and excluded it from dating");
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            egui::ComboBox::from_id_salt("time_unit")
-                .selected_text(timeline.unit.name())
-                .show_ui(ui, |ui| {
-                    for unit in TimeUnit::ALL {
-                        if timeline.axis.available(unit) {
-                            ui.selectable_value(&mut timeline.unit, unit, unit.name());
-                        }
+            egui::ComboBox::from_id_salt("time_unit").selected_text(timeline.unit.name()).show_ui(ui, |ui| {
+                for unit in TimeUnit::ALL {
+                    if timeline.axis.available(unit) {
+                        ui.selectable_value(&mut timeline.unit, unit, unit.name());
                     }
-                });
+                }
+            });
         });
     });
 }

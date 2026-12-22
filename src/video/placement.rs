@@ -68,10 +68,7 @@ pub fn fit(anchors: &[([f64; 2], [f64; 2])], default: Similarity) -> (Similarity
         2 => (least_squares(anchors, default.mirror), FitKind::TwoPoint),
         _ => {
             let options = [least_squares(anchors, false), least_squares(anchors, true)];
-            let best = options
-                .into_iter()
-                .min_by(|x, y| rms(anchors, x).total_cmp(&rms(anchors, y)))
-                .expect("two options");
+            let best = options.into_iter().min_by(|x, y| rms(anchors, x).total_cmp(&rms(anchors, y))).expect("two options");
             (best, FitKind::LeastSquares)
         }
     };
@@ -110,12 +107,7 @@ fn least_squares(anchors: &[([f64; 2], [f64; 2])], mirror: bool) -> Similarity {
     }
     let (kr, ki) = if norm > 0.0 { (re / norm, im / norm) } else { (1.0, 0.0) };
     let rotated = [kr * ma[0] - ki * ma[1], ki * ma[0] + kr * ma[1]];
-    Similarity {
-        scale: kr.hypot(ki),
-        theta: ki.atan2(kr),
-        mirror,
-        t: [mb[0] - rotated[0], mb[1] - rotated[1]],
-    }
+    Similarity { scale: kr.hypot(ki), theta: ki.atan2(kr), mirror, t: [mb[0] - rotated[0], mb[1] - rotated[1]] }
 }
 
 /// Where a video-graph point (µm from the frame centre, camera axes) lands on the STG for a

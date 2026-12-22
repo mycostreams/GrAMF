@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
-use zarrs::array::{Array, CodecOptions, ArrayShardedExt, ArrayShardedReadableExt, ArrayShardedReadableExtCache};
+use zarrs::array::{Array, ArrayShardedExt, ArrayShardedReadableExt, ArrayShardedReadableExtCache, CodecOptions};
 use zarrs::filesystem::FilesystemStore;
 
 /// One resolution of the pyramid, finest first.
@@ -136,10 +136,7 @@ impl Source {
 
 /// `clip(bg + step * q, 1, 255)`, and 0 (no data) where `q == no_data`.
 fn decode_bgres(bg: &[u8], q: &[i8], step: i16, no_data: i8) -> Vec<u8> {
-    bg.iter()
-        .zip(q)
-        .map(|(&b, &q)| if q == no_data { 0 } else { (b as i16 + step * q as i16).clamp(1, 255) as u8 })
-        .collect()
+    bg.iter().zip(q).map(|(&b, &q)| if q == no_data { 0 } else { (b as i16 + step * q as i16).clamp(1, 255) as u8 }).collect()
 }
 
 impl Pyramid {
@@ -281,12 +278,7 @@ fn level(dataset: &Value, array: &Array<FilesystemStore>) -> Result<Level, Strin
     if ch > 4096 || cw > 4096 {
         return Err(format!("{cw} x {ch} px chunks are too large to draw"));
     }
-    Ok(Level {
-        um_per_px: sx,
-        corner_um: [centre[2] - sx / 2.0, centre[1] - sx / 2.0],
-        size: [w, h],
-        chunk: [cw, ch],
-    })
+    Ok(Level { um_per_px: sx, corner_um: [centre[2] - sx / 2.0, centre[1] - sx / 2.0], size: [w, h], chunk: [cw, ch] })
 }
 
 #[cfg(test)]
@@ -341,7 +333,10 @@ mod tests {
         let make = |path: &str, shape: Vec<u64>, dtype: DataType, fill: zarrs::array::FillValue| {
             let mut sharding = ShardingCodecBuilder::new(vec![n(1), n(4), n(4)], &dtype);
             sharding.bytes_to_bytes_codecs(vec![Arc::new(ZstdCodec::new(3, false))]);
-            let a = ArrayBuilder::new(shape, vec![1, 8, 8], dtype, fill).array_to_bytes_codec(sharding.build_arc()).build(store.clone(), path).unwrap();
+            let a = ArrayBuilder::new(shape, vec![1, 8, 8], dtype, fill)
+                .array_to_bytes_codec(sharding.build_arc())
+                .build(store.clone(), path)
+                .unwrap();
             a.store_metadata().unwrap();
             a
         };
@@ -383,7 +378,10 @@ mod tests {
         use zarrs::array::{ArrayBuilder, data_type};
         let dir = std::env::temp_dir().join(format!("gramf_pyramid_{}", std::process::id()));
         let store = Arc::new(FilesystemStore::new(&dir).unwrap());
-        let mut sharding = ShardingCodecBuilder::new(vec![std::num::NonZeroU64::new(1).unwrap(), std::num::NonZeroU64::new(4).unwrap(), std::num::NonZeroU64::new(4).unwrap()], &data_type::uint8());
+        let mut sharding = ShardingCodecBuilder::new(
+            vec![std::num::NonZeroU64::new(1).unwrap(), std::num::NonZeroU64::new(4).unwrap(), std::num::NonZeroU64::new(4).unwrap()],
+            &data_type::uint8(),
+        );
         sharding.bytes_to_bytes_codecs(vec![Arc::new(ZstdCodec::new(3, false))]);
         let array = ArrayBuilder::new(vec![2, 6, 10], vec![1, 8, 8], data_type::uint8(), 0u8)
             .array_to_bytes_codec(sharding.build_arc())

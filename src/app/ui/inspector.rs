@@ -4,6 +4,7 @@ use super::*;
 
 /// Property rows for the selection, then the annotation fields. Returns a new selection if
 /// the user asked for one, and any annotation edits.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn inspector(
     ui: &mut egui::Ui,
     store: &Store,
@@ -27,10 +28,10 @@ pub(super) fn inspector(
             return row(ui, "appears", "—".into());
         }
         row(ui, "appears", format!("frame {}", t as usize));
-        if let Some(tl) = timeline.filter(|tl| (t as usize) < tl.axis.len()) {
-            if tl.unit != TimeUnit::Frame {
-                row(ui, "", tl.axis.label(t as usize, tl.unit));
-            }
+        if let Some(tl) = timeline.filter(|tl| (t as usize) < tl.axis.len())
+            && tl.unit != TimeUnit::Frame
+        {
+            row(ui, "", tl.axis.label(t as usize, tl.unit));
         }
     };
     match sel {
@@ -43,15 +44,23 @@ pub(super) fn inspector(
                 row(ui, "length", format!("{:.1} µm", store.edge_length_um[e]));
                 appears(ui, store.edge_t[e]);
                 if let (false, Some(tl)) = (store.width_t.is_empty(), timeline) {
-                    row(ui, "width now", match store.width_at(e, Some(tl.index)) {
-                        Some(w) => format!("{w:.2} µm (frame {})", tl.index),
-                        None => "not measured yet".into(),
-                    });
+                    row(
+                        ui,
+                        "width now",
+                        match store.width_at(e, Some(tl.index)) {
+                            Some(w) => format!("{w:.2} µm (frame {})", tl.index),
+                            None => "not measured yet".into(),
+                        },
+                    );
                 }
-                row(ui, "width (pooled)", match store.width[e] {
-                    Some((w, se)) => format!("{w:.2} ± {se:.2} µm"),
-                    None => "not measured".into(),
-                });
+                row(
+                    ui,
+                    "width (pooled)",
+                    match store.width[e] {
+                        Some((w, se)) => format!("{w:.2} ± {se:.2} µm"),
+                        None => "not measured".into(),
+                    },
+                );
                 let h = store.hyperedge[e];
                 row(ui, "hyperedge", if h >= 0 { h.to_string() } else { "none".into() });
             });
@@ -60,10 +69,10 @@ pub(super) fn inspector(
                 select = Some(Selection::Hyperedge(h));
             }
             if let Some(st) = annot {
-                if let Some(&m) = st.own.hyperedge_owner().get(&(e as i64)) {
-                    if ui.button(format!("Select your hyperedge M{m}")).clicked() {
-                        select = Some(Selection::Manual(m));
-                    }
+                if let Some(&m) = st.own.hyperedge_owner().get(&(e as i64))
+                    && ui.button(format!("Select your hyperedge M{m}")).clicked()
+                {
+                    select = Some(Selection::Manual(m));
                 }
                 ops = annotate::inspector_section(ui, st, Target::Edge(e));
             }
@@ -95,8 +104,7 @@ pub(super) fn inspector(
             });
             if let Some(st) = annot {
                 let id = store.node_ids[n];
-                let through: Vec<i64> =
-                    st.own.hyperedges.iter().filter(|(_, h)| h.interior().contains(&id)).map(|(&h, _)| h).collect();
+                let through: Vec<i64> = st.own.hyperedges.iter().filter(|(_, h)| h.interior().contains(&id)).map(|(&h, _)| h).collect();
                 for h in through {
                     if ui.button(format!("Split your hyperedge M{h} here")).clicked() {
                         let new_id = st.own.next_hyperedge_id();
@@ -124,10 +132,12 @@ pub(super) fn inspector(
                 return (select, ops);
             };
             let mine = st.own.added.iter().find(|a| a.id == id).copied();
-            let found = mine.map(|a| (st.author.clone(), a)).or_else(|| {
-                st.others.iter().find_map(|(o, _)| o.added.iter().find(|a| a.id == id).map(|a| (o.author.clone(), *a)))
-            });
-            let layer = |author: &str| if author == st.author { Some(&st.own) } else { st.others.iter().map(|(o, _)| o).find(|o| o.author == author) };
+            let found = mine
+                .map(|a| (st.author.clone(), a))
+                .or_else(|| st.others.iter().find_map(|(o, _)| o.added.iter().find(|a| a.id == id).map(|a| (o.author.clone(), *a))));
+            let layer = |author: &str| {
+                if author == st.author { Some(&st.own) } else { st.others.iter().map(|(o, _)| o).find(|o| o.author == author) }
+            };
             if let Some((author, a)) = found {
                 let junction = layer(&author).and_then(|l| l.t_junction_of(&a));
                 egui::Grid::new("added").num_columns(2).show(ui, |ui| {
@@ -212,12 +222,8 @@ fn manual_hyperedge(
     };
     let set = |changes: Vec<(i64, Option<ManualHyperedge>)>| Op::SetManualHyperedges(changes);
     let length = super::super::hyperedge_tool::length(store, &st.own, &h);
-    let first = h
-        .edges
-        .iter()
-        .filter(|&&e| (e as usize) < store.edge_t.len())
-        .map(|&e| store.edge_t[e as usize])
-        .fold(f32::INFINITY, f32::min);
+    let first =
+        h.edges.iter().filter(|&&e| (e as usize) < store.edge_t.len()).map(|&e| store.edge_t[e as usize]).fold(f32::INFINITY, f32::min);
     egui::Grid::new("manual_hyperedge").num_columns(2).show(ui, |ui| {
         let row = |ui: &mut egui::Ui, key: &str, value: String| {
             ui.label(egui::RichText::new(key).weak());
@@ -262,10 +268,10 @@ fn manual_hyperedge(
         (None, _) => {
             ui.label(egui::RichText::new("no parent").weak());
             // a hyperedge passing through its base can be named as the parent
-            if let Some(p) = h.base().and_then(|b| st.own.hyperedge_through(b)).filter(|&p| p != id) {
-                if ui.small_button(format!("branch of M{p}")).clicked() {
-                    ops.push(set(vec![(id, Some(ManualHyperedge { parent: Some(p), branch_node: h.base(), ..h.clone() }))]));
-                }
+            if let Some(p) = h.base().and_then(|b| st.own.hyperedge_through(b)).filter(|&p| p != id)
+                && ui.small_button(format!("branch of M{p}")).clicked()
+            {
+                ops.push(set(vec![(id, Some(ManualHyperedge { parent: Some(p), branch_node: h.base(), ..h.clone() }))]));
             }
         }
     });
@@ -303,10 +309,10 @@ fn manual_hyperedge(
     ui.horizontal_wrapped(|ui| {
         let tip = h.tip();
         for (&other, _) in st.own.hyperedges.iter().filter(|(o, x)| **o != id && (x.base() == tip || x.tip() == tip)) {
-            if let Some(changes) = join_changes(&st.own.hyperedges, id, other) {
-                if ui.button(format!("Join M{other}")).on_hover_text("append it at this tip").clicked() {
-                    ops.push(set(changes));
-                }
+            if let Some(changes) = join_changes(&st.own.hyperedges, id, other)
+                && ui.button(format!("Join M{other}")).on_hover_text("append it at this tip").clicked()
+            {
+                ops.push(set(changes));
             }
         }
     });

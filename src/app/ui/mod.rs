@@ -151,8 +151,32 @@ pub struct UiActions {
 }
 
 pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
-    let FrameState { title, status, timeline, layers, store, selection, labels, mut annot, overlay, confirm, export, dev, update, raw, boxed, reveal, settings_window, unreachable_trails, map_texts, workflow, added_segments, mut reg, image, growth_arrows_hidden } =
-        frame;
+    let FrameState {
+        title,
+        status,
+        timeline,
+        layers,
+        store,
+        selection,
+        labels,
+        mut annot,
+        overlay,
+        confirm,
+        export,
+        dev,
+        update,
+        raw,
+        boxed,
+        reveal,
+        settings_window,
+        unreachable_trails,
+        map_texts,
+        workflow,
+        added_segments,
+        mut reg,
+        image,
+        growth_arrows_hidden,
+    } = frame;
     let registering = *workflow == Workflow::Registration;
     let mut actions = UiActions::default();
 
@@ -191,13 +215,14 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             st.finish_hyperedge();
         }
     }
-    if image.volume().is_some() && !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::I)) {
+    if image.volume().is_some()
+        && !ui.ctx().egui_wants_keyboard_input()
+        && ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::I))
+    {
         layers.image.on = !layers.image.on;
     }
-    if confirm {
-        if let Some(st) = annot.as_deref() {
-            actions.choice = annotate::confirm(ui, &st.author);
-        }
+    if confirm && let Some(st) = annot.as_deref() {
+        actions.choice = annotate::confirm(ui, &st.author);
     }
     if settings_window.is_open() {
         let author_locked = annot.as_deref().is_some_and(|st| st.own.dirty);
@@ -249,7 +274,8 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
                         }
                     });
                     ui.menu_button("View", |ui| {
-                        for (text, keys, zoom) in [("Zoom In", "Ctrl+=", 1.0 / super::ZOOM_STEP), ("Zoom Out", "Ctrl+-", super::ZOOM_STEP)] {
+                        for (text, keys, zoom) in [("Zoom In", "Ctrl+=", 1.0 / super::ZOOM_STEP), ("Zoom Out", "Ctrl+-", super::ZOOM_STEP)]
+                        {
                             if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
                                 actions.zoom = Some(zoom);
                                 ui.close();
@@ -332,79 +358,75 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             }
         });
     } else {
-    egui::Panel::left("layers").show_inside(ui, |ui| {
-        ui.horizontal(|ui| {
-            if !registering {
-                ui.heading("Layers");
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("«").on_hover_text("hide this panel").clicked() {
-                    layers.left_open = false;
+        egui::Panel::left("layers").show_inside(ui, |ui| {
+            ui.horizontal(|ui| {
+                if !registering {
+                    ui.heading("Layers");
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("«").on_hover_text("hide this panel").clicked() {
+                        layers.left_open = false;
+                    }
+                });
             });
-        });
-        if store.is_some() {
-            image::section(ui, &mut layers.image, image, timeline, &mut actions);
-            ui.separator();
-        }
-        if registering {
-            if let Some(store) = store {
-                match registration::left_panel(ui, reg.as_deref_mut(), store, added_segments) {
-                    registration::Action::ChooseFolder => actions.choose_videos = true,
-                    registration::Action::DetectCamera => actions.detect_camera = true,
-                    registration::Action::SaveDefault => actions.save_setup_default = true,
-                    registration::Action::ZoomRun => actions.zoom_selection = true,
-                    registration::Action::None => (),
-                }
+            if store.is_some() {
+                image::section(ui, &mut layers.image, image, timeline, &mut actions);
+                ui.separator();
             }
-            return;
-        }
-        let before = layers.colour_by;
-        egui::ComboBox::from_label("colour")
-            .selected_text(layers.colour_by.name())
-            .show_ui(ui, |ui| {
+            if registering {
+                if let Some(store) = store {
+                    match registration::left_panel(ui, reg.as_deref_mut(), store, added_segments) {
+                        registration::Action::ChooseFolder => actions.choose_videos = true,
+                        registration::Action::DetectCamera => actions.detect_camera = true,
+                        registration::Action::SaveDefault => actions.save_setup_default = true,
+                        registration::Action::ZoomRun => actions.zoom_selection = true,
+                        registration::Action::None => (),
+                    }
+                }
+                return;
+            }
+            let before = layers.colour_by;
+            egui::ComboBox::from_label("colour").selected_text(layers.colour_by.name()).show_ui(ui, |ui| {
                 for by in ColourBy::ALL {
                     ui.selectable_value(&mut layers.colour_by, by, by.name());
                 }
             });
-        let scale_before = layers.scale;
-        if let Some(store) = store {
-            legend(ui, store, layers, timeline, annot.as_deref().map(|st| &st.own));
-        }
-        actions.colour_changed = layers.colour_by != before || layers.scale != scale_before;
-        ui.horizontal(|ui| {
-            ui.label("lines");
-            ui.selectable_value(&mut layers.line_by_width, false, "thin");
-            ui.selectable_value(&mut layers.line_by_width, true, "by width")
-                .on_hover_text("thickness follows each edge's width at the current timepoint");
-        });
-        ui.add(egui::Slider::new(&mut layers.line_px, 0.5..=6.0).text("px").step_by(0.25));
-        ui.checkbox(&mut layers.node_ids, "Node ids");
-        ui.checkbox(&mut layers.hyperedge_ids, "Hyperedge ids");
-        if (layers.node_ids || layers.hyperedge_ids) && labels.is_none() {
-            ui.label(egui::RichText::new("zoom in to see ids").weak());
-        }
-        ui.checkbox(&mut layers.growth_arrows, "Growth direction").on_hover_text(
-            "arrows from the end each piece grew from; orange: no direction. Roots: yours, else the store's",
-        );
-        if layers.growth_arrows && growth_arrows_hidden {
-            ui.label(egui::RichText::new("zoom in to see arrows").weak());
-        }
-        if let (Some(st), Some(store)) = (annot.as_deref_mut(), store) {
-            ui.separator();
-            let time = timeline.map_or(f32::INFINITY, |t| t.index as f32);
-            match annotate::panel(ui, st, store, unreachable_trails, time) {
-                annotate::PanelAction::Ops(ops) => actions.ops.extend(ops),
-                annotate::PanelAction::OpenSettings => actions.open_settings = true,
-                annotate::PanelAction::SelectHyperedge(id) => {
-                    st.activate_hyperedge(id);
-                    actions.select = Some(Selection::Manual(id));
-                }
-                annotate::PanelAction::None => (),
+            let scale_before = layers.scale;
+            if let Some(store) = store {
+                legend(ui, store, layers, timeline, annot.as_deref().map(|st| &st.own));
             }
-        }
-    });
-
+            actions.colour_changed = layers.colour_by != before || layers.scale != scale_before;
+            ui.horizontal(|ui| {
+                ui.label("lines");
+                ui.selectable_value(&mut layers.line_by_width, false, "thin");
+                ui.selectable_value(&mut layers.line_by_width, true, "by width")
+                    .on_hover_text("thickness follows each edge's width at the current timepoint");
+            });
+            ui.add(egui::Slider::new(&mut layers.line_px, 0.5..=6.0).text("px").step_by(0.25));
+            ui.checkbox(&mut layers.node_ids, "Node ids");
+            ui.checkbox(&mut layers.hyperedge_ids, "Hyperedge ids");
+            if (layers.node_ids || layers.hyperedge_ids) && labels.is_none() {
+                ui.label(egui::RichText::new("zoom in to see ids").weak());
+            }
+            ui.checkbox(&mut layers.growth_arrows, "Growth direction")
+                .on_hover_text("arrows from the end each piece grew from; orange: no direction. Roots: yours, else the store's");
+            if layers.growth_arrows && growth_arrows_hidden {
+                ui.label(egui::RichText::new("zoom in to see arrows").weak());
+            }
+            if let (Some(st), Some(store)) = (annot.as_deref_mut(), store) {
+                ui.separator();
+                let time = timeline.map_or(f32::INFINITY, |t| t.index as f32);
+                match annotate::panel(ui, st, store, unreachable_trails, time) {
+                    annotate::PanelAction::Ops(ops) => actions.ops.extend(ops),
+                    annotate::PanelAction::OpenSettings => actions.open_settings = true,
+                    annotate::PanelAction::SelectHyperedge(id) => {
+                        st.activate_hyperedge(id);
+                        actions.select = Some(Selection::Manual(id));
+                    }
+                    annotate::PanelAction::None => (),
+                }
+            }
+        });
     }
 
     if !layers.right_open {
@@ -414,41 +436,41 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
             }
         });
     } else {
-    egui::Panel::right("right").show_inside(ui, |ui| {
-        ui.horizontal(|ui| {
-            if ui.small_button("»").on_hover_text("hide Inspector").clicked() {
-                layers.right_open = false;
-            }
-            ui.heading(if registering { "Run" } else { "Inspector" });
-        });
-        ui.separator();
-        if let Some(v) = image.volume() {
-            image::inspector(ui, v);
+        egui::Panel::right("right").show_inside(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.small_button("»").on_hover_text("hide Inspector").clicked() {
+                    layers.right_open = false;
+                }
+                ui.heading(if registering { "Run" } else { "Inspector" });
+            });
             ui.separator();
-        }
-        if registering {
-            let unit = timeline.map_or(TimeUnit::Utc, |t| t.unit);
-            if let Some(store) = store {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    actions.zoom_selection |= registration::right_panel(ui, reg.as_deref_mut(), timeline.map(|t| &t.axis), unit, store, added_segments);
-                });
+            if let Some(v) = image.volume() {
+                image::inspector(ui, v);
+                ui.separator();
             }
-            return;
-        }
-        match (store, selection) {
-            (Some(store), Some(sel)) => {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let (select, ops) =
-                        inspector(ui, store, sel, timeline, annot.as_deref_mut(), raw, &mut actions.raw_wanted, boxed);
-                    actions.select = select;
-                    actions.ops.extend(ops);
-                });
+            if registering {
+                let unit = timeline.map_or(TimeUnit::Utc, |t| t.unit);
+                if let Some(store) = store {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        actions.zoom_selection |=
+                            registration::right_panel(ui, reg, timeline.map(|t| &t.axis), unit, store, added_segments);
+                    });
+                }
+                return;
             }
-            _ => {
-                ui.label(egui::RichText::new("Click an edge or node").weak());
+            match (store, selection) {
+                (Some(store), Some(sel)) => {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        let (select, ops) = inspector(ui, store, sel, timeline, annot, raw, &mut actions.raw_wanted, boxed);
+                        actions.select = select;
+                        actions.ops.extend(ops);
+                    });
+                }
+                _ => {
+                    ui.label(egui::RichText::new("Click an edge or node").weak());
+                }
             }
-        }
-    });
+        });
     }
 
     let map = ui.available_rect_before_wrap();
@@ -471,13 +493,7 @@ pub fn build_ui(ui: &mut egui::Ui, frame: FrameState) -> UiActions {
     }
     if let Some(labels) = labels {
         for (pos, text) in labels {
-            painter.text(
-                *pos,
-                egui::Align2::CENTER_CENTER,
-                text,
-                egui::FontId::monospace(11.0),
-                egui::Color32::WHITE,
-            );
+            painter.text(*pos, egui::Align2::CENTER_CENTER, text, egui::FontId::monospace(11.0), egui::Color32::WHITE);
         }
     }
     actions.map_rect = Some(map);

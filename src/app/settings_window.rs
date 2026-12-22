@@ -45,10 +45,10 @@ pub fn show(ctx: &egui::Context, w: &mut SettingsWindow, author_locked: bool) ->
                     if ui.add(egui::TextEdit::singleline(&mut text).desired_width(260.0)).changed() {
                         draft.registry_dir = text.into();
                     }
-                    if ui.button("Browse…").clicked() {
-                        if let Some(dir) = rfd::FileDialog::new().set_directory(&draft.registry_dir).pick_folder() {
-                            draft.registry_dir = dir;
-                        }
+                    if ui.button("Browse…").clicked()
+                        && let Some(dir) = rfd::FileDialog::new().set_directory(&draft.registry_dir).pick_folder()
+                    {
+                        draft.registry_dir = dir;
                     }
                 });
                 let hint = if std::env::var_os("GRAMF_REGISTRY").is_some() {

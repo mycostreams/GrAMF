@@ -20,11 +20,7 @@ impl Gpu {
     pub fn create_depth_texture(&self, width: u32, height: u32) -> wgpu::TextureView {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Depth Texture"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -47,13 +43,8 @@ impl Gpu {
     }
 
     // Asynchronously create a new Gpu instance with a surface for rendering, given a window and its dimensions
-    pub async fn new_async(
-        window: impl Into<wgpu::SurfaceTarget<'static>>,
-        width: u32,
-        height: u32,
-    ) -> Self {
-        let instance =
-            wgpu::Instance::new(InstanceDescriptor::new_without_display_handle_from_env());
+    pub async fn new_async(window: impl Into<wgpu::SurfaceTarget<'static>>, width: u32, height: u32) -> Self {
+        let instance = wgpu::Instance::new(InstanceDescriptor::new_without_display_handle_from_env());
         let surface = instance.create_surface(window).unwrap();
 
         let adapter = instance
@@ -82,12 +73,7 @@ impl Gpu {
 
         let surface_capabilities = surface.get_capabilities(&adapter);
 
-        let surface_format = surface_capabilities
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.is_srgb())
-            .unwrap_or(surface_capabilities.formats[0]);
+        let surface_format = surface_capabilities.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(surface_capabilities.formats[0]);
 
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -102,12 +88,6 @@ impl Gpu {
 
         surface.configure(&device, &surface_config);
 
-        Self {
-            surface,
-            device,
-            queue,
-            surface_config,
-            surface_format,
-        }
+        Self { surface, device, queue, surface_config, surface_format }
     }
 }

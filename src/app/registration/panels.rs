@@ -114,7 +114,8 @@ fn session_details(ui: &mut egui::Ui, reg: &mut Registration, fit: &SessionFit, 
             reg.camera()
         ));
         match score {
-            Some(s) => ui.label(format!("fit score {s:.1} µm"))
+            Some(s) => ui
+                .label(format!("fit score {s:.1} µm"))
                 .on_hover_text("mean distance from the placed video graphs to the nearest STG arc (capped at 50 µm); lower is better"),
             None => ui.label(egui::RichText::new("fit score: no video graphs").weak()),
         };
@@ -154,20 +155,22 @@ fn session_details(ui: &mut egui::Ui, reg: &mut Registration, fit: &SessionFit, 
         }
         // stacked, not side by side: a wide row would widen the whole panel
         ui.vertical(|ui| {
-            if ui.small_button("Detect camera orientation").on_hover_text("tries the 8 rotations / mirrors of the camera and keeps the best fit").clicked() {
+            if ui
+                .small_button("Detect camera orientation")
+                .on_hover_text("tries the 8 rotations / mirrors of the camera and keeps the best fit")
+                .clicked()
+            {
                 *action = Action::DetectCamera;
             }
             // Manual override: on straight hyphae a 180° turn scores almost as well as the true
             // orientation, so detection can pick the flipped one.
             const NAMES: [&str; 8] = ["0°", "90°", "180°", "270°", "mirrored 0°", "mirrored 90°", "mirrored 180°", "mirrored 270°"];
             let mut cam = reg.camera();
-            egui::ComboBox::from_label("camera")
-                .selected_text(NAMES[cam as usize % 8])
-                .show_ui(ui, |ui| {
-                    for (k, name) in NAMES.iter().enumerate() {
-                        ui.selectable_value(&mut cam, k as u8, *name);
-                    }
-                });
+            egui::ComboBox::from_label("camera").selected_text(NAMES[cam as usize % 8]).show_ui(ui, |ui| {
+                for (k, name) in NAMES.iter().enumerate() {
+                    ui.selectable_value(&mut cam, k as u8, *name);
+                }
+            });
             if cam != reg.camera() {
                 reg.set_params(cam, reg.threshold(), reg.snap());
             }
@@ -177,10 +180,6 @@ fn session_details(ui: &mut egui::Ui, reg: &mut Registration, fit: &SessionFit, 
         });
     });
 }
-
-
-
-
 
 fn flow_layer_note(ui: &mut egui::Ui, store: &Store) {
     if let Some(f) = &store.flow_in_store {
@@ -259,10 +258,7 @@ fn scatter(ui: &mut egui::Ui, reg: &mut Registration, fits: &[Option<SessionFit>
     let scale = (inner.width().min(inner.height()) as f64) / span * zoom;
     let mid = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
     let to_screen = |s: [f64; 2]| {
-        Pos2::new(
-            inner.center().x + pan.x + ((s[0] - mid[0]) * scale) as f32,
-            inner.center().y + pan.y + ((s[1] - mid[1]) * scale) as f32,
-        )
+        Pos2::new(inner.center().x + pan.x + ((s[0] - mid[0]) * scale) as f32, inner.center().y + pan.y + ((s[1] - mid[1]) * scale) as f32)
     };
 
     let screen: Vec<Pos2> = session.positions.iter().map(|&p| to_screen(stage(p))).collect();
@@ -294,10 +290,16 @@ fn scatter(ui: &mut egui::Ui, reg: &mut Registration, fits: &[Option<SessionFit>
         }
         // run numbers, once the nearest other dot is far enough away to fit them
         let room = screen.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, q)| q.distance(at)).fold(f32::MAX, f32::min);
-        if room > 34.0 {
-            if let Some(label) = run_numbers(&reg.videos.positions[p].runs) {
-                painter.text(at + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, label, egui::FontId::proportional(10.0), ui.visuals().text_color());
-            }
+        if room > 34.0
+            && let Some(label) = run_numbers(&reg.videos.positions[p].runs)
+        {
+            painter.text(
+                at + egui::vec2(0.0, 8.0),
+                egui::Align2::CENTER_TOP,
+                label,
+                egui::FontId::proportional(10.0),
+                ui.visuals().text_color(),
+            );
         }
     }
     if let Some(p) = hovered {
@@ -371,13 +373,13 @@ pub fn right_panel(
             row(ui, "mode", run.mode.clone());
             row(ui, "run nr", run.run_nr.map_or("—".into(), |n| n.to_string()));
             row(ui, "scale", format!("{:.3} µm/px", run.delta_x_um));
-            if let Some(axis) = axis {
-                if let Some(f) = crate::video::runs::stg_frame(run.utc, &axis.timepoints) {
-                    let offset_h = (axis.timepoints[f] - run.utc) as f64 / 3600.0;
-                    row(ui, "STG frame", format!("{f} ({offset_h:+.1} h)"));
-                    if unit != TimeUnit::Frame {
-                        row(ui, "", axis.label(f, unit));
-                    }
+            if let Some(axis) = axis
+                && let Some(f) = crate::video::runs::stg_frame(run.utc, &axis.timepoints)
+            {
+                let offset_h = (axis.timepoints[f] - run.utc) as f64 / 3600.0;
+                row(ui, "STG frame", format!("{f} ({offset_h:+.1} h)"));
+                if unit != TimeUnit::Frame {
+                    row(ui, "", axis.label(f, unit));
                 }
             }
             row(ui, "in store", if reg.mapped_in_store.contains(&run.rel_path) { "mapped".into() } else { "no".into() });
@@ -395,7 +397,9 @@ pub fn right_panel(
                 let (live, colour) = match chained[i] {
                     Some(0) => ("0 edges chained".to_string(), Some(Color32::YELLOW)),
                     Some(n) => (format!("{n} edges chained"), None),
-                    None if reg.fits().get(reg.session).is_some_and(|f| f.is_some()) => ("no video graph".to_string(), Some(Color32::LIGHT_RED)),
+                    None if reg.fits().get(reg.session).is_some_and(|f| f.is_some()) => {
+                        ("no video graph".to_string(), Some(Color32::LIGHT_RED))
+                    }
                     None => ("not placed".to_string(), None),
                 };
                 let mut text = egui::RichText::new(format!("{} · {} · {live}{stored}", utc(run.utc), run.mode));
@@ -456,7 +460,9 @@ pub fn toolbar(ui: &mut egui::Ui, reg: &mut Registration) -> bool {
     ui.separator();
     let publish = ui
         .button("Publish to store…")
-        .on_hover_text("write your verified flow layer, trails and roots into stg_store.h5, for tools that do not read annotation files yet")
+        .on_hover_text(
+            "write your verified flow layer, trails and roots into stg_store.h5, for tools that do not read annotation files yet",
+        )
         .clicked();
     ui.separator();
     let hint = match (reg.tool, reg.position) {
@@ -467,7 +473,9 @@ pub fn toolbar(ui: &mut egui::Ui, reg: &mut Registration) -> bool {
         (RegTool::Assign, _) if reg.video_edge.is_none() => "select a video edge first (right panel or Select tool)",
         (RegTool::Assign, _) => "click STG edges to add them to the selected video edge's chain, or remove them",
         (RegTool::Disable, _) => "click a video edge to mark it as an artifact (no flow), or unmark it",
-        (RegTool::Nudge, _) => "click a video frame to select its run, drag it to move it (the snap refines from where you leave it); the left / right arrow keys switch runs",
+        (RegTool::Nudge, _) => {
+            "click a video frame to select its run, drag it to move it (the snap refines from where you leave it); the left / right arrow keys switch runs"
+        }
     };
     ui.label(egui::RichText::new(hint).weak());
     publish

@@ -49,11 +49,7 @@ impl App {
             None if candidates.is_empty() => "plate id not found in path".into(),
             None => format!("{} not in registry", candidates[0]),
         };
-        let name = plate
-            .as_ref()
-            .map(|p| p.ui.clone())
-            .or_else(|| candidates.first().cloned())
-            .unwrap_or_else(|| "plate".into());
+        let name = plate.as_ref().map(|p| p.ui.clone()).or_else(|| candidates.first().cloned()).unwrap_or_else(|| "plate".into());
         (plate, status, name)
     }
 
@@ -182,7 +178,6 @@ impl App {
         self.status = format!("{plate_status} · {} edges", store.arcs.n_edges());
         self.plate = plate_name;
 
-
         self.timeline = TimeAxis::new(
             store.timepoints.clone(),
             store.quality.clone(),
@@ -238,9 +233,8 @@ impl App {
 
     /// Asks for a `volume_registration.json`, opens it, and remembers it for this store.
     pub(super) fn choose_volume(&mut self) {
-        let mut dialog = rfd::FileDialog::new()
-            .set_title("Choose the store's volume_registration.json")
-            .add_filter("volume registration", &["json"]);
+        let mut dialog =
+            rfd::FileDialog::new().set_title("Choose the store's volume_registration.json").add_filter("volume registration", &["json"]);
         if let Some(dir) = self.store_path.as_ref().and_then(|p| p.parent()) {
             dialog = dialog.set_directory(dir);
         }
@@ -268,26 +262,21 @@ impl App {
             d.datasets = Some(crate::devtools::inspect(path));
         }
         if let (true, true, Some(Ok(list))) = (d.open, d.health.is_empty(), &d.datasets) {
-            let annotations: Vec<&Annotations> = self
-                .annot
-                .iter()
-                .flat_map(|st| std::iter::once(&st.own).chain(st.others.iter().map(|(a, _)| a)))
-                .collect();
+            let annotations: Vec<&Annotations> =
+                self.annot.iter().flat_map(|st| std::iter::once(&st.own).chain(st.others.iter().map(|(a, _)| a))).collect();
             d.health = crate::devtools::health(path, store, list, &annotations);
         }
-        if let (true, Some(ui::Selection::Edge(e)), Some(Ok(list))) = (self.raw_wanted, self.selection, &d.datasets) {
-            if self.raw.as_ref().map(|r| r.0) != Some(e) {
-                self.raw = Some((e, crate::devtools::raw_rows(path, list, store.n_edges(), e)));
-            }
+        if let (true, Some(ui::Selection::Edge(e)), Some(Ok(list))) = (self.raw_wanted, self.selection, &d.datasets)
+            && self.raw.as_ref().map(|r| r.0) != Some(e)
+        {
+            self.raw = Some((e, crate::devtools::raw_rows(path, list, store.n_edges(), e)));
         }
         let (Some(renderer), Some(timeline)) = (self.renderer.as_mut(), self.timeline.as_ref()) else {
             return;
         };
         if d.evidence_on && d.evidence_frame != Some(timeline.index) {
             let started = Instant::now();
-            let evidence = d
-                .evidence
-                .get_or_insert_with(|| crate::devtools::read_evidence(path, timeline.axis.len(), store.n_edges()));
+            let evidence = d.evidence.get_or_insert_with(|| crate::devtools::read_evidence(path, timeline.axis.len(), store.n_edges()));
             if let Ok(ev) = evidence {
                 let spans: Vec<(usize, f32, f32, [f32; 4])> = ev.by_frame[timeline.index]
                     .iter()
@@ -468,8 +457,7 @@ impl App {
     }
 
     pub(super) fn export_tables(&mut self) {
-        let (Some(store), Some(path), Some(renderer)) = (self.store.as_ref(), self.store_path.as_ref(), self.renderer.as_ref())
-        else {
+        let (Some(store), Some(path), Some(renderer)) = (self.store.as_ref(), self.store_path.as_ref(), self.renderer.as_ref()) else {
             return;
         };
         let d = &self.export;
@@ -491,21 +479,16 @@ impl App {
                 Some(ui::Selection::Node(n)) => (store.incident_edges(n), format!("edges of node {}", store.node_ids[n])),
                 Some(ui::Selection::Hyperedge(h)) => (store.hyperedge_edges(h), format!("hyperedge {h}")),
                 Some(ui::Selection::Added(id)) => (vec![], format!("added edge {id}")),
-                Some(ui::Selection::Manual(id)) => (
-                    self.annot.as_ref().map_or(vec![], |st| st.manual_edges(id)),
-                    format!("your hyperedge M{id}"),
-                ),
+                Some(ui::Selection::Manual(id)) => {
+                    (self.annot.as_ref().map_or(vec![], |st| st.manual_edges(id)), format!("your hyperedge M{id}"))
+                }
                 Some(ui::Selection::Box) => (self.boxed.clone(), format!("box selection of {} edges", self.boxed.len())),
                 None => (vec![], "empty selection".into()),
             },
         };
         let annotations = self.annot.as_ref().and_then(|st| {
             let author = d.author.as_ref()?;
-            if *author == st.author {
-                Some(&st.own)
-            } else {
-                st.others.iter().map(|(a, _)| a).find(|a| a.author == *author)
-            }
+            if *author == st.author { Some(&st.own) } else { st.others.iter().map(|(a, _)| a).find(|a| a.author == *author) }
         });
         let Some(folder) = rfd::FileDialog::new().set_title("Export tables into…").pick_folder() else {
             return;

@@ -73,12 +73,8 @@ impl NativeMenu {
         let file =
             Submenu::with_items("File", true, &[&item("open", "Open Store…", "CmdOrCtrl+O"), &volume, &sep(), &save, &export]).ok()?;
         // Undo/Redo act on annotations; copy and paste stay with egui's text fields.
-        let edit = Submenu::with_items(
-            "Edit",
-            true,
-            &[&item("undo", "Undo", "CmdOrCtrl+Z"), &item("redo", "Redo", "CmdOrCtrl+Shift+Z")],
-        )
-        .ok()?;
+        let edit =
+            Submenu::with_items("Edit", true, &[&item("undo", "Undo", "CmdOrCtrl+Z"), &item("redo", "Redo", "CmdOrCtrl+Shift+Z")]).ok()?;
         // No Home key equivalent: it would steal Home from text fields; the map handles Home.
         let view = Submenu::with_items(
             "View",
@@ -93,12 +89,8 @@ impl NativeMenu {
             ],
         )
         .ok()?;
-        let window = Submenu::with_items(
-            "Window",
-            true,
-            &[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::fullscreen(None)],
-        )
-        .ok()?;
+        let window =
+            Submenu::with_items("Window", true, &[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::fullscreen(None)]).ok()?;
 
         let menu = Menu::with_items(&[&app, &file, &edit, &view, &window]).ok()?;
         menu.init_for_nsapp();

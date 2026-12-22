@@ -104,17 +104,14 @@ impl App {
         let radius = PICK_RADIUS_PX * renderer.um_per_px();
         match (reg.tool, reg.position) {
             (registration::RegTool::Assign, Some(_)) => {
-                let edge = store
-                    .pick_edge(at, radius, f32::MAX)
-                    .map(crate::video::matching::EdgeRef::Pipeline)
-                    .or_else(|| {
-                        added
-                            .iter()
-                            .map(|a| (crate::store::segment_dist2(at, a.a, a.b).sqrt(), a.id))
-                            .filter(|x| x.0 <= radius)
-                            .min_by(|a, b| a.0.total_cmp(&b.0))
-                            .map(|x| crate::video::matching::EdgeRef::Added(x.1))
-                    });
+                let edge = store.pick_edge(at, radius, f32::MAX).map(crate::video::matching::EdgeRef::Pipeline).or_else(|| {
+                    added
+                        .iter()
+                        .map(|a| (crate::store::segment_dist2(at, a.a, a.b).sqrt(), a.id))
+                        .filter(|x| x.0 <= radius)
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                        .map(|x| crate::video::matching::EdgeRef::Added(x.1))
+                });
                 if let Some(op) = edge.and_then(|e| registration::toggle_in_chain(reg, store, &added, e)) {
                     reg.pending.push(op);
                 }
@@ -139,8 +136,7 @@ impl App {
     }
 
     fn pick_inner(&mut self, px: [f32; 2]) {
-        let (Some(renderer), Some(store), Some(st)) = (self.renderer.as_ref(), self.store.as_ref(), self.annot.as_mut())
-        else {
+        let (Some(renderer), Some(store), Some(st)) = (self.renderer.as_ref(), self.store.as_ref(), self.annot.as_mut()) else {
             return;
         };
         let at = renderer.screen_to_world(px);
@@ -178,9 +174,10 @@ impl App {
             }),
             Tool::Trail => node().map(|n| {
                 let id = store.node_ids[n];
-                let name = st.active_trail.clone().filter(|t| st.own.trails.contains_key(t)).unwrap_or_else(|| {
-                    (1..).map(|k| format!("trail {k}")).find(|t| !st.own.trails.contains_key(t)).expect("unbounded")
-                });
+                let name =
+                    st.active_trail.clone().filter(|t| st.own.trails.contains_key(t)).unwrap_or_else(|| {
+                        (1..).map(|k| format!("trail {k}")).find(|t| !st.own.trails.contains_key(t)).expect("unbounded")
+                    });
                 let mut waypoints = st.own.trails.get(&name).cloned().unwrap_or_default();
                 if waypoints.last() != Some(&id) {
                     waypoints.push(id);
@@ -222,11 +219,7 @@ impl App {
             },
             Tool::AddEdge => node().map(|n| match st.first.take() {
                 Some(first) if first != n => {
-                    let added = AddedEdge {
-                        id: st.own.next_added_id(),
-                        u: store.node_ids[first],
-                        v: store.node_ids[n],
-                    };
+                    let added = AddedEdge { id: st.own.next_added_id(), u: store.node_ids[first], v: store.node_ids[n] };
                     op = Some(Op::AddEdge(added));
                     ui::Selection::Added(added.id)
                 }
@@ -254,9 +247,8 @@ impl App {
         let (p, vt) = (&store.arcs.points, &store.vertex_t);
         self.boxed = (0..store.n_edges())
             .filter(|&e| {
-                (store.arcs.offsets[e]..store.arcs.offsets[e + 1]).any(|v| {
-                    vt[v] <= t && p[v][0] >= min[0] && p[v][0] <= max[0] && p[v][1] >= min[1] && p[v][1] <= max[1]
-                })
+                (store.arcs.offsets[e]..store.arcs.offsets[e + 1])
+                    .any(|v| vt[v] <= t && p[v][0] >= min[0] && p[v][0] <= max[0] && p[v][1] >= min[1] && p[v][1] <= max[1])
             })
             .collect();
         let selection = (!self.boxed.is_empty()).then_some(ui::Selection::Box);

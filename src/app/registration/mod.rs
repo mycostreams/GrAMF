@@ -3,12 +3,12 @@
 //! overlay live in `panels` and `map`.
 
 use crate::annotations::{Op, RegistrationLayer};
-use crate::video::flow::RunFlow;
-use crate::video::matching::{self, AddedSegment, EdgeCover, EdgeRef, Rigid};
-use crate::video::placement::{self, Similarity};
 use crate::settings::SetupDefault;
 use crate::store::Store;
 use crate::time::{TimeAxis, TimeUnit};
+use crate::video::flow::RunFlow;
+use crate::video::matching::{self, AddedSegment, EdgeCover, EdgeRef, Rigid};
+use crate::video::placement::{self, Similarity};
 use crate::video::runs::{Session, VideoGraph, Videos};
 use egui::{Color32, Pos2, Stroke};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -199,13 +199,7 @@ impl Registration {
             return;
         }
         self.layer = layer.clone();
-        self.anchors = self
-            .videos
-            .positions
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| Some((i, *layer.anchors.get(&p.name)?)))
-            .collect();
+        self.anchors = self.videos.positions.iter().enumerate().filter_map(|(i, p)| Some((i, *layer.anchors.get(&p.name)?))).collect();
     }
 
     pub fn camera(&self) -> u8 {
@@ -251,10 +245,10 @@ impl Registration {
             self.snap(),
             added.len()
         );
-        if let Some((k, m)) = self.matches.get(&rel) {
-            if *k == key {
-                return Some(m.clone());
-            }
+        if let Some((k, m)) = self.matches.get(&rel)
+            && *k == key
+        {
+            return Some(m.clone());
         }
         let graph = self.graph(p, run)?;
         let stage = self.videos.positions[p].stage_mm;
@@ -288,10 +282,8 @@ impl Registration {
         for (c, a) in covers.iter_mut().zip(assigned.iter_mut()) {
             if let Some(chain) = self.layer.assignments.get(&(rel.clone(), c.key)) {
                 // keep the matcher's span where it found the same edge; unknown elsewhere
-                c.spans = chain
-                    .iter()
-                    .map(|(e, _)| c.chain.iter().position(|(f, _)| f == e).map_or([f32::NAN; 2], |i| c.spans[i]))
-                    .collect();
+                c.spans =
+                    chain.iter().map(|(e, _)| c.chain.iter().position(|(f, _)| f == e).map_or([f32::NAN; 2], |i| c.spans[i])).collect();
                 c.chain = chain.clone();
                 *a = true;
             }
@@ -355,10 +347,7 @@ impl Registration {
     pub fn graph(&mut self, p: usize, run: usize) -> Option<Rc<VideoGraph>> {
         let r = &self.videos.positions[p].runs[run];
         let root = &self.videos.root;
-        self.graphs
-            .entry(r.rel_path.clone())
-            .or_insert_with(|| crate::video::runs::load_graph(root, r).ok().map(Rc::new))
-            .clone()
+        self.graphs.entry(r.rel_path.clone()).or_insert_with(|| crate::video::runs::load_graph(root, r).ok().map(Rc::new)).clone()
     }
 
     /// Sampled video-graph points of the session's positions (shown runs), placed by `sim`
@@ -382,10 +371,10 @@ impl Registration {
     /// recomputed only when its transform or the camera changed.
     pub fn score(&mut self, i: usize, fit: &SessionFit, store: &Store) -> Option<f32> {
         let key = format!("{:?}/{}/{}/{:?}", fit.sim, self.camera(), self.video_scale(), self.selected_run_utc());
-        if let Some((k, s)) = self.scores.get(&i) {
-            if *k == key {
-                return *s;
-            }
+        if let Some((k, s)) = self.scores.get(&i)
+            && *k == key
+        {
+            return *s;
         }
         let points = self.placed_samples(i, &fit.sim, self.camera());
         let grid = store.grid();
@@ -445,7 +434,11 @@ pub enum Action {
 /// mapped onto every STG edge of its chain, with the direction in `/edges` terms. Returns the
 /// layer, the number of verified sessions and of runs that contributed, and the verified
 /// sessions' runs that contributed nothing (`(position, run)`).
-pub fn flow_output(reg: &mut Registration, store: &Store, added: &[AddedSegment]) -> (crate::annotations::FlowOutput, usize, usize, Vec<(usize, usize)>) {
+pub fn flow_output(
+    reg: &mut Registration,
+    store: &Store,
+    added: &[AddedSegment],
+) -> (crate::annotations::FlowOutput, usize, usize, Vec<(usize, usize)>) {
     use crate::annotations::{FlowOutput, FlowRunRow};
     use hdf5_metno::types::VarLenUnicode;
     use std::str::FromStr;
@@ -494,7 +487,14 @@ impl Registration {
     /// Run `run` of position `p`'s flow rows under `sim` (`run_index` 0): each non-artifact
     /// video edge's flow on every STG edge of its chain. Empty: the run gives no flow (no
     /// graph, no flow file, or no video edge on the STG).
-    pub fn run_rows(&mut self, p: usize, run: usize, sim: &Similarity, store: &Store, added: &[AddedSegment]) -> Vec<crate::annotations::FlowMeasurementRow> {
+    pub fn run_rows(
+        &mut self,
+        p: usize,
+        run: usize,
+        sim: &Similarity,
+        store: &Store,
+        added: &[AddedSegment],
+    ) -> Vec<crate::annotations::FlowMeasurementRow> {
         let Some(m) = self.run_match(p, run, sim, store, added) else { return vec![] };
         let Ok(flow) = &m.flow else { return vec![] };
         let mut rows = vec![];

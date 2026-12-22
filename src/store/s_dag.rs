@@ -36,9 +36,8 @@ fn read_sidecar(
     let dir = store_path.parent()?;
     let named = format!("{stem}_{}.csv", dir.file_name()?.to_string_lossy());
     let path = [dir.join(format!("{stem}.csv")), dir.join(named)].into_iter().find(|p| p.is_file())?;
-    let parsed = std::fs::read_to_string(&path)
-        .map_err(|e| e.to_string())
-        .and_then(|text| parse_edge_csv(&text, cols, edge_by_nodes, n_edges));
+    let parsed =
+        std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| parse_edge_csv(&text, cols, edge_by_nodes, n_edges));
     match parsed {
         Ok((s, others)) => {
             if !others.is_empty() {

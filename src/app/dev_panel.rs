@@ -62,12 +62,14 @@ pub fn show(ui: &mut egui::Ui, d: &mut DevState) -> bool {
                 ui.colored_label(egui::Color32::LIGHT_RED, e);
             }
             Some(Ok(ev)) if d.evidence_on => {
-                ui.label(egui::RichText::new(if ev.arc_spans {
-                    "cyan = arc spans the matcher found in this frame (dated or not); grey = rest"
-                } else {
-                    "matcher hits in this frame, coloured by score (yellow = close, purple = at threshold); grey = rest"
-                })
-                .weak());
+                ui.label(
+                    egui::RichText::new(if ev.arc_spans {
+                        "cyan = arc spans the matcher found in this frame (dated or not); grey = rest"
+                    } else {
+                        "matcher hits in this frame, coloured by score (yellow = close, purple = at threshold); grey = rest"
+                    })
+                    .weak(),
+                );
             }
             _ => (),
         }

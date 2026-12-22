@@ -8,16 +8,16 @@ mod detached;
 mod grid;
 pub mod growth_dag;
 mod route;
-mod straight;
 pub mod s_dag;
 mod split;
+mod straight;
 mod width;
 
 pub use detached::{DETACHED_END_UM, DetachedEnd};
 pub use grid::{SegmentGrid, segment_dist2};
+use grid::{dist2, nearest};
 pub use split::{Piece, point_along, starts_at_node2};
 pub use straight::{RouteEdge, TURN_UM_PER_RAD, straightest};
-use grid::{dist2, nearest};
 pub use width::{WidthSegment, WidthTimestep, read_width_segments, read_width_timesteps};
 use width::{mean_widths, width_table};
 
@@ -122,10 +122,8 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
     let read_f64 = |name: &str| file.dataset(name).and_then(|d| d.read_raw::<f64>());
     let read_i64 = |name: &str| file.dataset(name).and_then(|d| d.read_raw::<i64>());
 
-    let offsets = read_i64("arcs_offsets")
-        .map_err(|_| "/arcs_offsets missing — not an STG skeleton store".to_string())?;
-    let points = read_f64("arcs_points")
-        .map_err(|_| "/arcs_points missing — not an STG skeleton store".to_string())?;
+    let offsets = read_i64("arcs_offsets").map_err(|_| "/arcs_offsets missing — not an STG skeleton store".to_string())?;
+    let points = read_f64("arcs_points").map_err(|_| "/arcs_points missing — not an STG skeleton store".to_string())?;
     let arcs = arcs_from_raw(&offsets, &points)?;
 
     // arc-unit stores date stretches of an arc; anchor-seg stores date whole edges.
@@ -133,35 +131,22 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
         vertex_t_from_runs(&arcs, &runs)?
     } else if let Ok(t_first) = read_i64("t_first") {
         if t_first.len() != arcs.n_edges() {
-            return Err(format!(
-                "/t_first has {} rows for {} edges",
-                t_first.len(),
-                arcs.n_edges()
-            ));
+            return Err(format!("/t_first has {} rows for {} edges", t_first.len(), arcs.n_edges()));
         }
-        arcs.offsets
-            .windows(2)
-            .zip(&t_first)
-            .flat_map(|(e, &t)| std::iter::repeat_n(t as f32, e[1] - e[0]))
-            .collect()
+        arcs.offsets.windows(2).zip(&t_first).flat_map(|(e, &t)| std::iter::repeat_n(t as f32, e[1] - e[0])).collect()
     } else {
         vec![0.0; arcs.points.len()]
     };
 
     let timepoints = read_i64("timepoints").unwrap_or_default();
-    let quality = read_f64("timepoints_quality_weight")
-        .unwrap_or_else(|_| vec![1.0; timepoints.len()]);
+    let quality = read_f64("timepoints_quality_weight").unwrap_or_else(|_| vec![1.0; timepoints.len()]);
     if quality.len() != timepoints.len() {
         return Err("/timepoints_quality_weight and /timepoints differ in length".into());
     }
 
     let n_edges = arcs.n_edges();
     let check = |name: &str, len: usize| {
-        if len == n_edges {
-            Ok(())
-        } else {
-            Err(format!("/{name} has {len} rows for {n_edges} edges"))
-        }
+        if len == n_edges { Ok(()) } else { Err(format!("/{name} has {len} rows for {n_edges} edges")) }
     };
 
     let nodes = read_f64("nodes").unwrap_or_default();
@@ -169,11 +154,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
     let node_pos = nodes.chunks_exact(3).map(|n| [n[1] as f32, n[2] as f32]).collect();
     let node_index: HashMap<i64, usize> = node_ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
 
-    let edge_nodes: Vec<[i64; 2]> = read_i64("edges")
-        .unwrap_or_default()
-        .chunks_exact(2)
-        .map(|e| [e[0], e[1]])
-        .collect();
+    let edge_nodes: Vec<[i64; 2]> = read_i64("edges").unwrap_or_default().chunks_exact(2).map(|e| [e[0], e[1]]).collect();
     if !edge_nodes.is_empty() {
         check("edges", edge_nodes.len())?;
     }
@@ -186,11 +167,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
         Err(_) => polyline_lengths(&arcs),
     };
 
-    let edge_t: Vec<f32> = arcs
-        .offsets
-        .windows(2)
-        .map(|e| vertex_t[e[0]..e[1]].iter().copied().fold(f32::INFINITY, f32::min))
-        .collect();
+    let edge_t: Vec<f32> = arcs.offsets.windows(2).map(|e| vertex_t[e[0]..e[1]].iter().copied().fold(f32::INFINITY, f32::min)).collect();
 
     let hyperedge = match read_i64("hyperedges") {
         Ok(h) => {
@@ -201,10 +178,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
     };
 
     let mut width = vec![None; n_edges];
-    if let Ok(segments) = file
-        .dataset("edge_width_segments")
-        .and_then(|d| d.read_raw::<WidthSegment>())
-    {
+    if let Ok(segments) = file.dataset("edge_width_segments").and_then(|d| d.read_raw::<WidthSegment>()) {
         width = mean_widths(n_edges, &segments)?;
     }
 
@@ -229,10 +203,8 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
         }
         entry.2 = entry.2.min(edge_t[e]);
     }
-    let hyperedge_anchors = by_h
-        .into_iter()
-        .map(|(h, (e, _, t))| (h, arcs.points[(arcs.offsets[e] + arcs.offsets[e + 1]) / 2], t))
-        .collect();
+    let hyperedge_anchors =
+        by_h.into_iter().map(|(h, (e, _, t))| (h, arcs.points[(arcs.offsets[e] + arcs.offsets[e + 1]) / 2], t)).collect();
 
     let fingerprint = file
         .attr("backbone_fingerprint")
@@ -251,11 +223,9 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
         read_i64("flow_trails_offsets"),
         read_i64("flow_trails_nodes"),
     ) {
-        (Ok(names), Ok(offsets), Ok(nodes)) if offsets.len() == names.len() + 1 => names
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.to_string(), nodes[offsets[i] as usize..offsets[i + 1] as usize].to_vec()))
-            .collect(),
+        (Ok(names), Ok(offsets), Ok(nodes)) if offsets.len() == names.len() + 1 => {
+            names.iter().enumerate().map(|(i, n)| (n.to_string(), nodes[offsets[i] as usize..offsets[i + 1] as usize].to_vec())).collect()
+        }
         _ => vec![],
     };
     let (width_t, width_t_quantiles) = file
@@ -309,12 +279,7 @@ pub fn read_store(path: &Path) -> Result<Store, String> {
 fn polyline_lengths(arcs: &Arcs) -> Vec<f32> {
     arcs.offsets
         .windows(2)
-        .map(|e| {
-            arcs.points[e[0]..e[1]]
-                .windows(2)
-                .map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt())
-                .sum()
-        })
+        .map(|e| arcs.points[e[0]..e[1]].windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt()).sum())
         .collect()
 }
 
@@ -326,9 +291,7 @@ impl Store {
     /// Edges incident to node row `node`.
     pub fn incident_edges(&self, node: usize) -> Vec<usize> {
         let id = self.node_ids[node];
-        (0..self.edge_nodes.len())
-            .filter(|&e| self.edge_nodes[e].contains(&id))
-            .collect()
+        (0..self.edge_nodes.len()).filter(|&e| self.edge_nodes[e].contains(&id)).collect()
     }
 
     /// True when edge `e`'s arc runs node2 -> node1 of `/edges` (a few percent of edges).
@@ -336,10 +299,12 @@ impl Store {
         let (Some(&[n1, n2]), Some(first)) = (self.edge_nodes.get(e), self.arcs.points.get(self.arcs.offsets[e])) else {
             return false;
         };
-        let d = |id: &i64| self.node_index.get(id).map_or(f32::INFINITY, |&n| {
-            let p = self.node_pos[n];
-            (p[0] - first[0]).hypot(p[1] - first[1])
-        });
+        let d = |id: &i64| {
+            self.node_index.get(id).map_or(f32::INFINITY, |&n| {
+                let p = self.node_pos[n];
+                (p[0] - first[0]).hypot(p[1] - first[1])
+            })
+        };
         d(&n2) < d(&n1)
     }
 
@@ -350,11 +315,7 @@ impl Store {
 
     /// Nearest node within `radius` µm that has appeared by timepoint `t`.
     pub fn pick_node(&self, at: [f32; 2], radius: f32, t: f32) -> Option<usize> {
-        nearest(
-            (0..self.node_pos.len()).filter(|&n| self.node_t[n] <= t),
-            |n| dist2(at, self.node_pos[n]),
-            radius,
-        )
+        nearest((0..self.node_pos.len()).filter(|&n| self.node_t[n] <= t), |n| dist2(at, self.node_pos[n]), radius)
     }
 
     /// Nearest edge within `radius` µm, counting only arc segments visible at timepoint `t`.
@@ -391,6 +352,7 @@ fn vertex_t_from_runs(arcs: &Arcs, flat_runs: &[f64]) -> Result<Vec<f32>, String
         let edge_runs = &runs[start..r];
         let mut s = 0.0_f32;
         let mut k = 0;
+        #[allow(clippy::needless_range_loop)] // v also indexes arcs.points
         for v in range[0]..range[1] {
             if v > range[0] {
                 let (a, b) = (arcs.points[v - 1], arcs.points[v]);
@@ -414,19 +376,11 @@ fn vertex_t_from_runs(arcs: &Arcs, flat_runs: &[f64]) -> Result<Vec<f32>, String
 /// bounds or silently draw the wrong polyline.
 fn arcs_from_raw(offsets: &[i64], flat_points: &[f64]) -> Result<Arcs, String> {
     let n_points = flat_points.len() / 2;
-    if offsets.first() != Some(&0)
-        || offsets.last() != Some(&(n_points as i64))
-        || offsets.windows(2).any(|w| w[1] < w[0])
-    {
-        return Err(format!(
-            "/arcs_offsets is not a monotone CSR index over {n_points} points"
-        ));
+    if offsets.first() != Some(&0) || offsets.last() != Some(&(n_points as i64)) || offsets.windows(2).any(|w| w[1] < w[0]) {
+        return Err(format!("/arcs_offsets is not a monotone CSR index over {n_points} points"));
     }
 
-    let points: Vec<[f32; 2]> = flat_points
-        .chunks_exact(2)
-        .map(|p| [p[0] as f32, p[1] as f32])
-        .collect();
+    let points: Vec<[f32; 2]> = flat_points.chunks_exact(2).map(|p| [p[0] as f32, p[1] as f32]).collect();
     let mut min = [f32::INFINITY; 2];
     let mut max = [f32::NEG_INFINITY; 2];
     for p in &points {
@@ -436,12 +390,7 @@ fn arcs_from_raw(offsets: &[i64], flat_points: &[f64]) -> Result<Arcs, String> {
         }
     }
 
-    Ok(Arcs {
-        offsets: offsets.iter().map(|&o| o as usize).collect(),
-        points,
-        min,
-        max,
-    })
+    Ok(Arcs { offsets: offsets.iter().map(|&o| o as usize).collect(), points, min, max })
 }
 
 #[cfg(test)]
@@ -485,13 +434,7 @@ mod tests {
 
     #[test]
     fn widths_and_segment_distance() {
-        let seg = |edge_id, s_start_um, s_end_um, width_um| WidthSegment {
-            edge_id,
-            s_start_um,
-            s_end_um,
-            width_um,
-            width_se_um: 1.0,
-        };
+        let seg = |edge_id, s_start_um, s_end_um, width_um| WidthSegment { edge_id, s_start_um, s_end_um, width_um, width_se_um: 1.0 };
         let w = mean_widths(3, &[seg(0, 0.0, 10.0, 4.0), seg(0, 10.0, 40.0, 8.0), seg(1, 0.0, 5.0, f64::NAN)]).unwrap();
         assert_eq!(w, [Some((7.0, 1.0)), None, None]);
         assert!(mean_widths(1, &[seg(4, 0.0, 1.0, 1.0)]).is_err());
