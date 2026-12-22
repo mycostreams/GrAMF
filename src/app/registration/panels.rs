@@ -157,6 +157,20 @@ fn session_details(ui: &mut egui::Ui, reg: &mut Registration, fit: &SessionFit, 
             if ui.small_button("Detect camera orientation").on_hover_text("tries the 8 rotations / mirrors of the camera and keeps the best fit").clicked() {
                 *action = Action::DetectCamera;
             }
+            // Manual override: on straight hyphae a 180° turn scores almost as well as the true
+            // orientation, so detection can pick the flipped one.
+            const NAMES: [&str; 8] = ["0°", "90°", "180°", "270°", "mirrored 0°", "mirrored 90°", "mirrored 180°", "mirrored 270°"];
+            let mut cam = reg.camera();
+            egui::ComboBox::from_label("camera")
+                .selected_text(NAMES[cam as usize % 8])
+                .show_ui(ui, |ui| {
+                    for (k, name) in NAMES.iter().enumerate() {
+                        ui.selectable_value(&mut cam, k as u8, *name);
+                    }
+                });
+            if cam != reg.camera() {
+                reg.set_params(cam, reg.threshold(), reg.snap());
+            }
             if fit.residuals.len() >= 2 && ui.small_button(format!("Save as {} default", reg.videos.setup.name())).clicked() {
                 *action = Action::SaveDefault;
             }
