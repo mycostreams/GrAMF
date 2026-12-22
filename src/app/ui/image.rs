@@ -13,13 +13,7 @@ pub(super) fn missing(image: &ImageLayer, timeline: Option<&Timeline>) -> bool {
     }
 }
 
-pub(super) fn section(
-    ui: &mut egui::Ui,
-    style: &mut ImageStyle,
-    image: &ImageLayer,
-    timeline: Option<&Timeline>,
-    actions: &mut UiActions,
-) {
+pub(super) fn section(ui: &mut egui::Ui, style: &mut ImageStyle, image: &ImageLayer, timeline: Option<&Timeline>, actions: &mut UiActions) {
     let Some(volume) = image.volume() else {
         ui.label(egui::RichText::new("no image volume (File > Open image volume…)").weak());
         return;

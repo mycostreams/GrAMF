@@ -7,7 +7,14 @@ pub type MapText = (Pos2, String, Color32);
 
 /// A run's matched graph and its frame outline in µm, closed (5 corners): the same chain as
 /// the video edges (place, nudge, snap).
-fn frame_world(reg: &mut Registration, p: usize, run: usize, sim: &Similarity, store: &Store, added: &[AddedSegment]) -> Option<(Rc<RunMatch>, [[f32; 2]; 5])> {
+fn frame_world(
+    reg: &mut Registration,
+    p: usize,
+    run: usize,
+    sim: &Similarity,
+    store: &Store,
+    added: &[AddedSegment],
+) -> Option<(Rc<RunMatch>, [[f32; 2]; 5])> {
     let m = reg.run_match(p, run, sim, store, added)?;
     let pos = &reg.videos.positions[p];
     let (stage, frame, dx) = (pos.stage_mm, pos.runs[run].frame_size, pos.runs[run].delta_x_um);
@@ -22,7 +29,15 @@ fn frame_world(reg: &mut Registration, p: usize, run: usize, sim: &Similarity, s
 }
 
 /// [`frame_world`] in points.
-fn run_frame(reg: &mut Registration, p: usize, run: usize, sim: &Similarity, store: &Store, added: &[AddedSegment], to_pt: &impl Fn([f32; 2]) -> Pos2) -> Option<(Rc<RunMatch>, Vec<Pos2>)> {
+fn run_frame(
+    reg: &mut Registration,
+    p: usize,
+    run: usize,
+    sim: &Similarity,
+    store: &Store,
+    added: &[AddedSegment],
+    to_pt: &impl Fn([f32; 2]) -> Pos2,
+) -> Option<(Rc<RunMatch>, Vec<Pos2>)> {
     let (m, corners) = frame_world(reg, p, run, sim, store, added)?;
     Some((m, corners.iter().map(|&q| to_pt(q)).collect()))
 }
@@ -49,11 +64,8 @@ impl Registration {
         let sim = self.fits().get(self.session)?.as_ref()?.sim;
         let mut hits = vec![];
         for p in self.sessions[self.session].positions.clone() {
-            let runs: Vec<usize> = if self.position == Some(p) {
-                (0..self.videos.positions[p].runs.len()).collect()
-            } else {
-                vec![self.shown_run(p)]
-            };
+            let runs: Vec<usize> =
+                if self.position == Some(p) { (0..self.videos.positions[p].runs.len()).collect() } else { vec![self.shown_run(p)] };
             for run in runs {
                 if frame_world(self, p, run, &sim, store, added).is_some_and(|(_, c)| inside(&c, at)) {
                     hits.push((p, run));
@@ -78,7 +90,12 @@ fn run_label(reg: &Registration, p: usize, run: usize) -> String {
 /// outline, labelled with its run; for the selected position its other runs in grey, and every
 /// video edge in its own colour, with its STG chain in the same colour and its gaps dashed;
 /// anchors with a line to their video's centre.
-pub fn overlay(reg: &mut Registration, store: &Store, added: &[AddedSegment], to_pt: impl Fn([f32; 2]) -> Pos2) -> (Vec<egui::Shape>, Vec<MapText>) {
+pub fn overlay(
+    reg: &mut Registration,
+    store: &Store,
+    added: &[AddedSegment],
+    to_pt: impl Fn([f32; 2]) -> Pos2,
+) -> (Vec<egui::Shape>, Vec<MapText>) {
     use egui::Shape;
     let fits = reg.fits();
     let Some(Some(fit)) = fits.get(reg.session) else {
@@ -133,11 +150,16 @@ pub fn overlay(reg: &mut Registration, store: &Store, added: &[AddedSegment], to
             let colour = EDGE_COLOURS[i % EDGE_COLOURS.len()];
             for &(e, _) in &cover.chain {
                 let stg: Vec<Pos2> = match e {
-                    EdgeRef::Pipeline(e) => store.arcs.points[store.arcs.offsets[e]..store.arcs.offsets[e + 1]].iter().map(|&q| to_pt(q)).collect(),
+                    EdgeRef::Pipeline(e) => {
+                        store.arcs.points[store.arcs.offsets[e]..store.arcs.offsets[e + 1]].iter().map(|&q| to_pt(q)).collect()
+                    }
                     EdgeRef::Added(id) => added.iter().filter(|a| a.id == id).flat_map(|a| [to_pt(a.a), to_pt(a.b)]).collect(),
                 };
                 let a = if chosen { 200 } else { 110 };
-                shapes.push(Shape::line(stg, Stroke::new(if chosen { 6.0 } else { 4.0 }, Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), a))));
+                shapes.push(Shape::line(
+                    stg,
+                    Stroke::new(if chosen { 6.0 } else { 4.0 }, Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), a)),
+                ));
             }
             shapes.push(Shape::line(line, Stroke::new(if chosen { 3.5 } else { 2.0 }, colour)));
             for gap in &cover.gaps {
@@ -168,7 +190,8 @@ pub fn pick(reg: &mut Registration, store: &Store, added: &[AddedSegment], at: [
     if let Some(p) = reg.position {
         let run = reg.shown_run(p);
         if let Some(m) = reg.run_match(p, run, &sim, store, added) {
-            let hit = m.placed.iter().zip(&m.covers).map(|(pts, c)| (d(pts), c.key)).filter(|x| x.0 <= radius).min_by(|a, b| a.0.total_cmp(&b.0));
+            let hit =
+                m.placed.iter().zip(&m.covers).map(|(pts, c)| (d(pts), c.key)).filter(|x| x.0 <= radius).min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, key)) = hit {
                 reg.video_edge = Some(key);
                 return;
@@ -184,12 +207,12 @@ pub fn pick(reg: &mut Registration, store: &Store, added: &[AddedSegment], at: [
             best = Some((dist, p));
         }
     }
-    if let Some((_, p)) = best {
-        if reg.position != Some(p) {
-            reg.position = Some(p);
-            reg.run = reg.shown_run(p);
-            reg.video_edge = None;
-        }
+    if let Some((_, p)) = best
+        && reg.position != Some(p)
+    {
+        reg.position = Some(p);
+        reg.run = reg.shown_run(p);
+        reg.video_edge = None;
     }
 }
 
@@ -200,13 +223,7 @@ pub fn video_edge_at(reg: &mut Registration, store: &Store, added: &[AddedSegmen
     let sim = fits.get(reg.session)?.as_ref()?.sim;
     let m = reg.run_match(p, reg.shown_run(p), &sim, store, added)?;
     let d = |pts: &[[f32; 2]]| pts.windows(2).map(|w| crate::store::segment_dist2(at, w[0], w[1]).sqrt()).fold(f32::INFINITY, f32::min);
-    m.placed
-        .iter()
-        .zip(&m.covers)
-        .map(|(pts, c)| (d(pts), c.key))
-        .filter(|x| x.0 <= radius)
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|x| x.1)
+    m.placed.iter().zip(&m.covers).map(|(pts, c)| (d(pts), c.key)).filter(|x| x.0 <= radius).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
 }
 
 /// The selected video edge's chain with `edge` added (in order along the video edge, with
@@ -245,14 +262,18 @@ pub fn toggle_in_chain(reg: &mut Registration, store: &Store, added: &[AddedSegm
     let k = along(mid);
     let t = [video[k + 1][0] - video[k][0], video[k + 1][1] - video[k][1]];
     let j = (0..stg.len() - 1)
-        .min_by(|&a, &b| crate::store::segment_dist2(mid, stg[a], stg[a + 1]).total_cmp(&crate::store::segment_dist2(mid, stg[b], stg[b + 1])))
+        .min_by(|&a, &b| {
+            crate::store::segment_dist2(mid, stg[a], stg[a + 1]).total_cmp(&crate::store::segment_dist2(mid, stg[b], stg[b + 1]))
+        })
         .unwrap_or(0);
     let s = [stg[j + 1][0] - stg[j][0], stg[j + 1][1] - stg[j][1]];
     let dir: i8 = if t[0] * s[0] + t[1] * s[1] >= 0.0 { 1 } else { -1 };
     let mid_of = |e: &EdgeRef| -> [f32; 2] {
         match *e {
             EdgeRef::Pipeline(e) => store.arcs.points[(store.arcs.offsets[e] + store.arcs.offsets[e + 1]) / 2],
-            EdgeRef::Added(id) => added.iter().find(|a| a.id == id).map_or([0.0; 2], |a| [(a.a[0] + a.b[0]) / 2.0, (a.a[1] + a.b[1]) / 2.0]),
+            EdgeRef::Added(id) => {
+                added.iter().find(|a| a.id == id).map_or([0.0; 2], |a| [(a.a[0] + a.b[0]) / 2.0, (a.a[1] + a.b[1]) / 2.0])
+            }
         }
     };
     let at = chain.iter().position(|(e, _)| along(mid_of(e)) > k).unwrap_or(chain.len());

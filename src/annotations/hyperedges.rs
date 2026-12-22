@@ -72,7 +72,8 @@ impl ManualHyperedge {
     pub fn split_at(&self, node: i64) -> Option<(Self, Self)> {
         let i = self.interior().iter().position(|&n| n == node)? + 1;
         let first = Self { nodes: self.nodes[..=i].to_vec(), edges: self.edges[..i].to_vec(), ..self.clone() };
-        let second = Self { name: String::new(), nodes: self.nodes[i..].to_vec(), edges: self.edges[i..].to_vec(), parent: None, branch_node: None };
+        let second =
+            Self { name: String::new(), nodes: self.nodes[i..].to_vec(), edges: self.edges[i..].to_vec(), parent: None, branch_node: None };
         Some((first, second))
     }
 
@@ -142,8 +143,20 @@ impl Annotations {
         let [start, end] = store.arc_end_nodes(edge)?;
         let length = store.arc_length(edge);
         let split = |n: i64| self.split(n).filter(|x| x.edge_id == edge).map(|x| x.s_um);
-        let s0 = if from == start { 0.0 } else if from == end { length } else { split(from)? };
-        let s1 = if to == end { length } else if to == start { 0.0 } else { split(to)? };
+        let s0 = if from == start {
+            0.0
+        } else if from == end {
+            length
+        } else {
+            split(from)?
+        };
+        let s1 = if to == end {
+            length
+        } else if to == start {
+            0.0
+        } else {
+            split(to)?
+        };
         Some((s0, s1))
     }
 
@@ -165,8 +178,7 @@ impl Annotations {
         let n = self.split(node)?;
         self.hyperedges.iter().find_map(|(&id, h)| {
             let i = h.steps().position(|(e, from, to)| {
-                e == n.edge_id as i64
-                    && self.step_span(store, e, from, to).is_some_and(|(a, b)| a.min(b) < n.s_um && n.s_um < a.max(b))
+                e == n.edge_id as i64 && self.step_span(store, e, from, to).is_some_and(|(a, b)| a.min(b) < n.s_um && n.s_um < a.max(b))
             })?;
             Some((id, i))
         })
@@ -191,7 +203,12 @@ impl Annotations {
 
 /// The changes that split hyperedge `id` at `node` into `id` (base part) and a new one (tip
 /// part); branches whose branch node lies on the tip part move to the new one.
-pub fn split_changes(hyperedges: &BTreeMap<i64, ManualHyperedge>, id: i64, node: i64, new_id: i64) -> Option<Vec<(i64, Option<ManualHyperedge>)>> {
+pub fn split_changes(
+    hyperedges: &BTreeMap<i64, ManualHyperedge>,
+    id: i64,
+    node: i64,
+    new_id: i64,
+) -> Option<Vec<(i64, Option<ManualHyperedge>)>> {
     let (first, second) = hyperedges.get(&id)?.split_at(node)?;
     let on_second: Vec<i64> = second.nodes[1..].to_vec();
     let mut out = vec![(id, Some(first)), (new_id, Some(second))];

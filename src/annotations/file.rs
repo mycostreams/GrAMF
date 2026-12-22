@@ -20,17 +20,14 @@ pub fn save(a: &Annotations, path: &Path, trail_paths: &BTreeMap<String, Vec<i64
 
 fn write_file(a: &Annotations, path: &Path, trail_paths: &BTreeMap<String, Vec<i64>>) -> H5 {
     let f = hdf5_metno::File::create(path)?;
-    let attr_str = |name: &str, value: &str| -> H5 {
-        f.new_attr::<VarLenUnicode>().shape(()).create(name)?.as_writer().write_scalar(&vlu(value))
-    };
+    let attr_str =
+        |name: &str, value: &str| -> H5 { f.new_attr::<VarLenUnicode>().shape(()).create(name)?.as_writer().write_scalar(&vlu(value)) };
     attr_str("author", &a.author)?;
     attr_str("backbone_fingerprint", &a.fingerprint)?;
     attr_str("gramf_version", env!("CARGO_PKG_VERSION"))?;
     f.new_attr::<i64>().shape(()).create("annotation_schema_version")?.as_writer().write_scalar(&SCHEMA_VERSION)?;
 
-    let ints = |g: &hdf5_metno::Group, name: &str, v: &[i64]| -> H5 {
-        g.new_dataset_builder().with_data(v).create(name).map(drop)
-    };
+    let ints = |g: &hdf5_metno::Group, name: &str, v: &[i64]| -> H5 { g.new_dataset_builder().with_data(v).create(name).map(drop) };
     let strs = |g: &hdf5_metno::Group, name: &str, v: &[String]| -> H5 {
         let v: Vec<VarLenUnicode> = v.iter().map(|s| vlu(s)).collect();
         g.new_dataset_builder().with_data(&v[..]).create(name).map(drop)
@@ -211,12 +208,17 @@ fn read_registration(g: &hdf5_metno::Group) -> hdf5_metno::Result<RegistrationLa
     let (runs, dx, dy) = (strs("nudges/run_path")?, floats("nudges/dx_um")?, floats("nudges/dy_um")?);
     r.nudges = (0..runs.len()).map(|i| (runs[i].clone(), [dx[i] as f32, dy[i] as f32])).collect();
     let run_edges = |p: &str| -> hdf5_metno::Result<Vec<RunEdge>> {
-        let (runs, u, v, k) = (strs(&format!("{p}/run_path"))?, ints(&format!("{p}/u"))?, ints(&format!("{p}/v"))?, ints(&format!("{p}/k"))?);
+        let (runs, u, v, k) =
+            (strs(&format!("{p}/run_path"))?, ints(&format!("{p}/u"))?, ints(&format!("{p}/v"))?, ints(&format!("{p}/k"))?);
         Ok((0..runs.len()).map(|i| (runs[i].clone(), [u[i], v[i], k[i]])).collect())
     };
     let keys = run_edges("assignments")?;
-    let (offsets, edge, added, dir) =
-        (ints("assignments/chain_offsets")?, ints("assignments/chain_edge")?, ints("assignments/chain_added")?, ints("assignments/chain_direction")?);
+    let (offsets, edge, added, dir) = (
+        ints("assignments/chain_offsets")?,
+        ints("assignments/chain_edge")?,
+        ints("assignments/chain_added")?,
+        ints("assignments/chain_direction")?,
+    );
     r.assignments = keys
         .into_iter()
         .enumerate()
@@ -240,12 +242,8 @@ pub fn load(path: &Path) -> Result<Annotations, String> {
 
 fn read_file(path: &Path) -> hdf5_metno::Result<Annotations> {
     let f = hdf5_metno::File::open(path)?;
-    let attr_str = |name: &str| -> String {
-        f.attr(name)
-            .and_then(|a| a.read_scalar::<VarLenUnicode>())
-            .map(|s| s.to_string())
-            .unwrap_or_default()
-    };
+    let attr_str =
+        |name: &str| -> String { f.attr(name).and_then(|a| a.read_scalar::<VarLenUnicode>()).map(|s| s.to_string()).unwrap_or_default() };
     let ints = |name: &str| f.dataset(name).and_then(|d| d.read_raw::<i64>());
     let strs = |name: &str| -> hdf5_metno::Result<Vec<String>> {
         Ok(f.dataset(name)?.read_raw::<VarLenUnicode>()?.iter().map(|s| s.to_string()).collect())
@@ -254,16 +252,9 @@ fn read_file(path: &Path) -> hdf5_metno::Result<Annotations> {
 
     let mut a = Annotations::new(&attr_str("author"), &attr_str("backbone_fingerprint"));
     a.excluded = ints("excluded/edge_id")?.into_iter().map(idx).collect();
-    a.duplicate_of = ints("duplicate_of/edge_id")?
-        .into_iter()
-        .zip(ints("duplicate_of/of_edge_id")?)
-        .map(|(e, k)| (idx(e), idx(k)))
-        .collect();
-    a.hyperedge = ints("hyperedge_overrides/edge_id")?
-        .into_iter()
-        .map(idx)
-        .zip(ints("hyperedge_overrides/hyperedge")?)
-        .collect();
+    a.duplicate_of =
+        ints("duplicate_of/edge_id")?.into_iter().zip(ints("duplicate_of/of_edge_id")?).map(|(e, k)| (idx(e), idx(k))).collect();
+    a.hyperedge = ints("hyperedge_overrides/edge_id")?.into_iter().map(idx).zip(ints("hyperedge_overrides/hyperedge")?).collect();
     a.roots = ints("roots/node_id")?.into_iter().collect();
     let (ids, us, vs) = (ints("added_edges/id")?, ints("added_edges/u")?, ints("added_edges/v")?);
     a.added = (0..ids.len()).map(|i| AddedEdge { id: ids[i], u: us[i], v: vs[i] }).collect();
@@ -297,14 +288,9 @@ fn read_file(path: &Path) -> hdf5_metno::Result<Annotations> {
         });
     }
     // Optional: files written before trails existed have no /trails.
-    if let (Ok(names), Ok(offsets), Ok(points)) =
-        (strs("trails/name"), ints("trails/waypoint_offsets"), ints("trails/waypoints"))
-    {
-        a.trails = names
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| (name, points[offsets[i] as usize..offsets[i + 1] as usize].to_vec()))
-            .collect();
+    if let (Ok(names), Ok(offsets), Ok(points)) = (strs("trails/name"), ints("trails/waypoint_offsets"), ints("trails/waypoints")) {
+        a.trails =
+            names.into_iter().enumerate().map(|(i, name)| (name, points[offsets[i] as usize..offsets[i + 1] as usize].to_vec())).collect();
     }
     // Optional: files written before hand-annotated hyperedges existed have no /hyperedges.
     if let Ok(ids) = ints("hyperedges/id") {
@@ -328,9 +314,7 @@ fn read_file(path: &Path) -> hdf5_metno::Result<Annotations> {
             .collect();
     }
     let (utc, authors, ops) = (ints("history/utc")?, strs("history/author")?, strs("history/op")?);
-    a.history = (0..utc.len())
-        .map(|i| HistoryRow { utc: utc[i], author: authors[i].clone(), op: ops[i].clone() })
-        .collect();
+    a.history = (0..utc.len()).map(|i| HistoryRow { utc: utc[i], author: authors[i].clone(), op: ops[i].clone() }).collect();
     Ok(a)
 }
 
@@ -395,8 +379,19 @@ mod tests {
         let path = dir.join("old.h5");
         let f = hdf5_metno::File::create(&path).unwrap();
         let row = FlowMeasurementRowV1 {
-            edge_id: 4, direction: 1, run_index: 0, src_u: 0, src_v: 1, src_k: 0,
-            median: 1.0, perc_25: 0.5, perc_75: 1.5, flux_ratio: 0.2, coverage: 1.0, pixel_count: 9.0, flux: 2.0,
+            edge_id: 4,
+            direction: 1,
+            run_index: 0,
+            src_u: 0,
+            src_v: 1,
+            src_k: 0,
+            median: 1.0,
+            perc_25: 0.5,
+            perc_75: 1.5,
+            flux_ratio: 0.2,
+            coverage: 1.0,
+            pixel_count: 9.0,
+            flux: 2.0,
         };
         let m = f.new_dataset_builder().with_data(&[row]).create("flow_measurements").unwrap();
         let rows = read_measurements(&m).unwrap();

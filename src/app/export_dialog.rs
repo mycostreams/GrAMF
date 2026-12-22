@@ -49,14 +49,15 @@ pub fn show(ctx: &egui::Context, d: &mut ExportDialog, authors: &[String], has_s
 
         ui.separator();
         ui.strong("Annotations");
-        egui::ComboBox::from_id_salt("export_author")
-            .selected_text(d.author.as_deref().unwrap_or("none (pipeline data only)"))
-            .show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("export_author").selected_text(d.author.as_deref().unwrap_or("none (pipeline data only)")).show_ui(
+            ui,
+            |ui| {
                 ui.selectable_value(&mut d.author, None, "none (pipeline data only)");
                 for a in authors {
                     ui.selectable_value(&mut d.author, Some(a.clone()), a);
                 }
-            });
+            },
+        );
         ui.add_enabled_ui(d.author.is_some(), |ui| {
             ui.radio_value(&mut d.drop_flagged, false, "keep excluded / duplicate edges, flagged");
             ui.radio_value(&mut d.drop_flagged, true, "drop them");

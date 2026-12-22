@@ -93,11 +93,7 @@ impl ImageLayer {
         let uniform_layout = layout(
             "Image Uniform Layout",
             wgpu::ShaderStages::VERTEX_FRAGMENT,
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
+            wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
         );
         let chunk_layout = layout(
             "Image Chunk Layout",
@@ -191,9 +187,8 @@ impl ImageLayer {
 
         // Most urgent first: something for the whole view, the view itself, the frames next to
         // it, then the coarsest level of every frame. Beyond the cache size the rest waits.
-        let keys = |level: usize, t: usize, chunks: &[[u64; 2]]| {
-            chunks.iter().map(move |&chunk| Key { level, t, chunk }).collect::<Vec<_>>()
-        };
+        let keys =
+            |level: usize, t: usize, chunks: &[[u64; 2]]| chunks.iter().map(move |&chunk| Key { level, t, chunk }).collect::<Vec<_>>();
         let mut fine = keys(level, t, &visible);
         for n in volume.neighbours(view.timepoint) {
             fine.extend(keys(level, n, &visible));
@@ -230,10 +225,7 @@ impl ImageLayer {
             let from = &levels[key.level];
             let o = from.chunk_um(key.chunk);
             let texel = |v: f64, i: usize| ((v - o[i]) / from.um_per_px) as f32;
-            quads.push(Quad {
-                um: um.map(|v| v as f32),
-                texels: [texel(um[0], 0), texel(um[1], 1), texel(um[2], 0), texel(um[3], 1)],
-            });
+            quads.push(Quad { um: um.map(|v| v as f32), texels: [texel(um[0], 0), texel(um[1], 1), texel(um[2], 0), texel(um[3], 1)] });
             self.draws.push(key);
             for (sum, n) in histogram.iter_mut().zip(c.histogram.iter()) {
                 *sum += *n as u64;
@@ -267,8 +259,7 @@ impl ImageLayer {
 
     /// Drops the longest unused chunks beyond [`CACHE`].
     fn evict(&mut self, coarsest: usize) {
-        let mut fine: Vec<(u64, Key)> =
-            self.chunks.iter().filter(|(k, _)| k.level != coarsest).map(|(k, c)| (c.used, *k)).collect();
+        let mut fine: Vec<(u64, Key)> = self.chunks.iter().filter(|(k, _)| k.level != coarsest).map(|(k, c)| (c.used, *k)).collect();
         if fine.len() > CACHE {
             fine.sort_unstable_by_key(|(used, _)| *used);
             for (_, key) in &fine[..fine.len() - CACHE] {
@@ -326,13 +317,7 @@ fn quad_buffer(device: &wgpu::Device, n: usize) -> wgpu::Buffer {
     })
 }
 
-fn upload(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    layout: &wgpu::BindGroupLayout,
-    size: [u64; 2],
-    data: &[u8],
-) -> wgpu::BindGroup {
+fn upload(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, size: [u64; 2], data: &[u8]) -> wgpu::BindGroup {
     let texture = device.create_texture_with_data(
         queue,
         &wgpu::TextureDescriptor {
@@ -368,11 +353,8 @@ fn create_pipeline(
         label: Some("image.wgsl"),
         source: wgpu::ShaderSource::Wgsl(include_str!("shader/image.wgsl").into()),
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: layouts,
-        immediate_size: 0,
-    });
+    let layout =
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: layouts, immediate_size: 0 });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Image"),
         layout: Some(&layout),

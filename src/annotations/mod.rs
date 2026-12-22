@@ -241,11 +241,7 @@ pub struct Annotations {
 
 impl Annotations {
     pub fn new(author: &str, fingerprint: &str) -> Self {
-        Self {
-            author: author.into(),
-            fingerprint: fingerprint.into(),
-            ..Default::default()
-        }
+        Self { author: author.into(), fingerprint: fingerprint.into(), ..Default::default() }
     }
 
     pub fn next_added_id(&self) -> i64 {
@@ -309,7 +305,11 @@ impl Annotations {
         match op {
             Op::SetExcluded(e, v) => {
                 let was = self.excluded.contains(&e);
-                if v { self.excluded.insert(e) } else { self.excluded.remove(&e) };
+                if v {
+                    self.excluded.insert(e)
+                } else {
+                    self.excluded.remove(&e)
+                };
                 Op::SetExcluded(e, was)
             }
             Op::SetDuplicateOf(e, k) => Op::SetDuplicateOf(e, set(&mut self.duplicate_of, e, k)),
@@ -321,7 +321,11 @@ impl Annotations {
             }
             Op::SetRoot(n, v) => {
                 let was = self.roots.contains(&n);
-                if v { self.roots.insert(n) } else { self.roots.remove(&n) };
+                if v {
+                    self.roots.insert(n)
+                } else {
+                    self.roots.remove(&n)
+                };
                 Op::SetRoot(n, was)
             }
             Op::AddEdge(a) => {
@@ -360,7 +364,11 @@ impl Annotations {
             }
             Op::SetVerified(s, v) => {
                 let was = self.registration.verified.contains(&s);
-                if v { self.registration.verified.insert(s.clone()) } else { self.registration.verified.remove(&s) };
+                if v {
+                    self.registration.verified.insert(s.clone())
+                } else {
+                    self.registration.verified.remove(&s)
+                };
                 Op::SetVerified(s, was)
             }
             Op::SetNudge(r, n) => {
@@ -381,7 +389,11 @@ impl Annotations {
             }
             Op::SetDisabled(k, v) => {
                 let was = self.registration.disabled.contains(&k);
-                if v { self.registration.disabled.insert(k.clone()) } else { self.registration.disabled.remove(&k) };
+                if v {
+                    self.registration.disabled.insert(k.clone())
+                } else {
+                    self.registration.disabled.remove(&k)
+                };
                 Op::SetDisabled(k, was)
             }
             Op::SetRegistrationParams(c, t, s) => {
@@ -395,11 +407,7 @@ impl Annotations {
     }
 
     fn record(&mut self, op: &Op) {
-        self.history.push(HistoryRow {
-            utc: chrono::Utc::now().timestamp(),
-            author: self.author.clone(),
-            op: op.describe(),
-        });
+        self.history.push(HistoryRow { utc: chrono::Utc::now().timestamp(), author: self.author.clone(), op: op.describe() });
         self.dirty = true;
     }
 
@@ -428,7 +436,11 @@ impl Annotations {
         };
         self.record(&op);
         let inverse = self.apply_raw(op);
-        if undo { self.redo.push(inverse) } else { self.undo.push(inverse) };
+        if undo {
+            self.redo.push(inverse)
+        } else {
+            self.undo.push(inverse)
+        };
         true
     }
 
@@ -448,9 +460,7 @@ impl Annotations {
 
 /// Keeps author names safe as part of a file name.
 pub fn sanitize_author(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .collect()
+    name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect()
 }
 
 pub fn path_for(store: &Path, author: &str) -> PathBuf {
@@ -495,17 +505,39 @@ mod tests {
         a.edit(Op::SetRoot(3, true));
         a.edit(Op::SetTrail("main".into(), Some(vec![1, 2])));
         let m = |edge_id| FlowMeasurementRow {
-            edge_id, direction: 1, run_index: 0, src_u: 0, src_v: 1, src_k: 0,
-            median: 1.0, perc_25: 0.5, perc_75: 1.5, flux_ratio: f64::NAN, coverage: 1.0, pixel_count: 9.0, flux: 2.0,
-            s_start_um: 3.0, s_end_um: 40.0,
+            edge_id,
+            direction: 1,
+            run_index: 0,
+            src_u: 0,
+            src_v: 1,
+            src_k: 0,
+            median: 1.0,
+            perc_25: 0.5,
+            perc_75: 1.5,
+            flux_ratio: f64::NAN,
+            coverage: 1.0,
+            pixel_count: 9.0,
+            flux: 2.0,
+            s_start_um: 3.0,
+            s_end_um: 40.0,
         };
         let run = FlowRunRow { run_path: vlu("pos/run"), mode: vlu("brightfield"), run_nr: -1, video_epoch_s: 1.0, frame_timestamp: 2.0 };
-        a.flow = Some(FlowOutput { runs: vec![run], measurements: vec![m(4), m(ADDED_EDGE_ID_START)], cutoff_um: 8.0, n_anchors: 2, n_pins: 0, video_scale: 1.1 });
+        a.flow = Some(FlowOutput {
+            runs: vec![run],
+            measurements: vec![m(4), m(ADDED_EDGE_ID_START)],
+            cutoff_um: 8.0,
+            n_anchors: 2,
+            n_pins: 0,
+            video_scale: 1.1,
+        });
         let paths = BTreeMap::from([("main".to_string(), vec![1, 5, 2])]);
 
         let p = publish::publish_with_backup(&a, &store, 10, &paths, "bak1").unwrap();
         let backup = dir.join("stg_store.h5.bak1");
-        assert_eq!(p, Published { measurements: 1, on_added_edges: 1, trails: 1, roots: 1, added_edges: 0, split_nodes: 0, backup: backup.clone() });
+        assert_eq!(
+            p,
+            Published { measurements: 1, on_added_edges: 1, trails: 1, roots: 1, added_edges: 0, split_nodes: 0, backup: backup.clone() }
+        );
         // the backup is the store as it was
         let b = hdf5_metno::File::open(&backup).unwrap();
         assert_eq!(b.dataset("root_nodes").unwrap().read_raw::<i64>().unwrap(), [7]);
@@ -557,7 +589,8 @@ mod tests {
         a.edit(Op::SetExcluded(812, true));
         a.edit(Op::SetDuplicateOf(10, Some(11)));
         a.edit(Op::SetHyperedge(4, Some(41)));
-        let main = ManualHyperedge { name: "main".into(), nodes: vec![1, 2, 9188], edges: vec![5, ADDED_EDGE_ID_START], ..Default::default() };
+        let main =
+            ManualHyperedge { name: "main".into(), nodes: vec![1, 2, 9188], edges: vec![5, ADDED_EDGE_ID_START], ..Default::default() };
         let branch = ManualHyperedge { nodes: vec![2, 7], edges: vec![6], parent: Some(1), branch_node: Some(2), ..Default::default() };
         a.edit(Op::SetManualHyperedges(vec![(1, Some(main)), (2, Some(branch))]));
         a.edit(Op::SetRoot(9188, true));
@@ -574,11 +607,29 @@ mod tests {
         a.edit(Op::SetVideoScale(Some(1.1458)));
         let row = |s: &str| VarLenUnicode::from_str(s).unwrap();
         a.flow = Some(FlowOutput {
-            runs: vec![FlowRunRow { run_path: row("pos/20260609_150109"), mode: row("brightfield"), run_nr: -1, video_epoch_s: 1.0, frame_timestamp: 2.0 }],
+            runs: vec![FlowRunRow {
+                run_path: row("pos/20260609_150109"),
+                mode: row("brightfield"),
+                run_nr: -1,
+                video_epoch_s: 1.0,
+                frame_timestamp: 2.0,
+            }],
             measurements: vec![FlowMeasurementRow {
-                edge_id: 23158, direction: -1, run_index: 0, src_u: 1, src_v: 6, src_k: 0,
-                median: 1.5, perc_25: 0.5, perc_75: 3.0, flux_ratio: 0.5, coverage: 0.4, pixel_count: 100.0, flux: 150.0,
-                s_start_um: 12.5, s_end_um: 140.0,
+                edge_id: 23158,
+                direction: -1,
+                run_index: 0,
+                src_u: 1,
+                src_v: 6,
+                src_k: 0,
+                median: 1.5,
+                perc_25: 0.5,
+                perc_75: 3.0,
+                flux_ratio: 0.5,
+                coverage: 0.4,
+                pixel_count: 100.0,
+                flux: 150.0,
+                s_start_um: 12.5,
+                s_end_um: 140.0,
             }],
             cutoff_um: 12.5,
             video_scale: 1.1458,

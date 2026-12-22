@@ -13,20 +13,11 @@ pub fn usable_edges(store: &Store, a: &Annotations, t: f32, active: Option<i64>)
     let free = |id: i64| owner.get(&id).is_none_or(|&h| Some(h) == active);
     let usable = |e: usize| store.edge_t[e] <= t && !a.excluded.contains(&e) && !a.duplicate_of.contains_key(&e) && free(e as i64);
     let split: HashSet<usize> = a.splits.iter().map(|n| n.edge_id).collect();
-    let whole = (0..store.n_edges().min(store.edge_nodes.len()))
-        .filter(|&e| !split.contains(&e) && usable(e))
-        .map(|e| store.route_edge(e));
-    let pieces = a
-        .split_pieces(store)
-        .into_iter()
-        .filter(|p| usable(p.edge))
-        .map(|p| store.route_piece(p.edge, (p.a, p.s_a), (p.b, p.s_b)));
+    let whole = (0..store.n_edges().min(store.edge_nodes.len())).filter(|&e| !split.contains(&e) && usable(e)).map(|e| store.route_edge(e));
+    let pieces =
+        a.split_pieces(store).into_iter().filter(|p| usable(p.edge)).map(|p| store.route_piece(p.edge, (p.a, p.s_a), (p.b, p.s_b)));
     let appeared = |n: i64| a.node_at(store, n).filter(|x| x.1 <= t).map(|x| (n, x.0));
-    let added = a
-        .added
-        .iter()
-        .filter(|x| free(x.id))
-        .filter_map(|x| Some(RouteEdge::straight(x.id, appeared(x.u)?, appeared(x.v)?)));
+    let added = a.added.iter().filter(|x| free(x.id)).filter_map(|x| Some(RouteEdge::straight(x.id, appeared(x.u)?, appeared(x.v)?)));
     whole.chain(pieces).chain(added).collect()
 }
 

@@ -32,7 +32,13 @@ pub fn publish(a: &Annotations, store: &Path, n_edges: usize, trail_paths: &BTre
 
 /// [`publish`], keeping the store as it was as `<store>.<suffix>`: the original is renamed
 /// to the backup and the completed copy renamed into its place, so nothing is ever lost.
-pub(super) fn publish_with_backup(a: &Annotations, store: &Path, n_edges: usize, trail_paths: &BTreeMap<String, Vec<i64>>, suffix: &str) -> Result<Published, String> {
+pub(super) fn publish_with_backup(
+    a: &Annotations,
+    store: &Path,
+    n_edges: usize,
+    trail_paths: &BTreeMap<String, Vec<i64>>,
+    suffix: &str,
+) -> Result<Published, String> {
     let flow = a.flow.as_ref().ok_or("no flow layer: verify a session and save first")?;
     let mut backup = store.as_os_str().to_owned();
     backup.push(format!(".{suffix}"));
@@ -60,19 +66,37 @@ fn cleanup(tmp: &Path, e: String) -> String {
     e
 }
 
-fn publish_into(a: &Annotations, flow: &FlowOutput, path: &Path, n_edges: usize, trail_paths: &BTreeMap<String, Vec<i64>>) -> hdf5_metno::Result<Result<Published, String>> {
+fn publish_into(
+    a: &Annotations,
+    flow: &FlowOutput,
+    path: &Path,
+    n_edges: usize,
+    trail_paths: &BTreeMap<String, Vec<i64>>,
+) -> hdf5_metno::Result<Result<Published, String>> {
     let f = hdf5_metno::File::append(path)?;
     let fingerprint = f.attr("backbone_fingerprint")?.read_scalar::<VarLenUnicode>()?.to_string();
     if fingerprint != a.fingerprint {
         return Ok(Err("the store's backbone changed since these annotations were made".into()));
     }
-    for name in ["flow_runs", "flow_measurements", "flow_trails_names", "flow_trails_nodes", "flow_trails_offsets", "root_nodes", "added_edges", "split_nodes"] {
+    for name in [
+        "flow_runs",
+        "flow_measurements",
+        "flow_trails_names",
+        "flow_trails_nodes",
+        "flow_trails_offsets",
+        "root_nodes",
+        "added_edges",
+        "split_nodes",
+    ] {
         if f.link_exists(name) {
             f.unlink(name)?;
         }
     }
-    let attr_i = |d: &hdf5_metno::Dataset, name: &str, v: i64| -> H5 { d.new_attr::<i64>().shape(()).create(name)?.as_writer().write_scalar(&v) };
-    let attr_s = |d: &hdf5_metno::Dataset, name: &str, v: &str| -> H5 { d.new_attr::<VarLenUnicode>().shape(()).create(name)?.as_writer().write_scalar(&vlu(v)) };
+    let attr_i =
+        |d: &hdf5_metno::Dataset, name: &str, v: i64| -> H5 { d.new_attr::<i64>().shape(()).create(name)?.as_writer().write_scalar(&v) };
+    let attr_s = |d: &hdf5_metno::Dataset, name: &str, v: &str| -> H5 {
+        d.new_attr::<VarLenUnicode>().shape(()).create(name)?.as_writer().write_scalar(&vlu(v))
+    };
 
     let measurements: Vec<FlowMeasurementRow> = flow.measurements.iter().filter(|m| (m.edge_id as usize) < n_edges).copied().collect();
     let runs = f.new_dataset_builder().deflate(4).with_data(&flow.runs[..]).create("flow_runs")?;
@@ -173,7 +197,13 @@ fn split_node_rows(f: &hdf5_metno::File, splits: &[SplitNode]) -> hdf5_metno::Re
     Ok(split_rows(splits, &offsets, &points, &pos, &edges))
 }
 
-fn split_rows(splits: &[SplitNode], offsets: &[i64], points: &[[f32; 2]], pos: &HashMap<i64, [f32; 2]>, edges: &[[i64; 2]]) -> Vec<SplitNodeRow> {
+fn split_rows(
+    splits: &[SplitNode],
+    offsets: &[i64],
+    points: &[[f32; 2]],
+    pos: &HashMap<i64, [f32; 2]>,
+    edges: &[[i64; 2]],
+) -> Vec<SplitNodeRow> {
     splits
         .iter()
         .filter_map(|n| {
@@ -231,13 +261,27 @@ fn added_edge_rows(f: &hdf5_metno::File, added: &[AddedEdge], splits: &[SplitNod
     let edges: Vec<[i64; 2]> = f.dataset("edges")?.read_raw::<i64>()?.chunks_exact(2).map(|e| [e[0], e[1]]).collect();
     let t_first = f.dataset("t_first").and_then(|d| d.read_raw::<i64>()).unwrap_or_default();
     let segs = f.dataset("edge_width_segments").and_then(|d| d.read_raw::<WidthSeg>()).unwrap_or_default();
-    Ok(added_rows(added, &pos, &split_edge, &edges, &t_first, &segs.iter().map(|s| (s.edge_id, s.s_start_um, s.s_end_um, s.width_um)).collect::<Vec<_>>()))
+    Ok(added_rows(
+        added,
+        &pos,
+        &split_edge,
+        &edges,
+        &t_first,
+        &segs.iter().map(|s| (s.edge_id, s.s_start_um, s.s_end_um, s.width_um)).collect::<Vec<_>>(),
+    ))
 }
 
 /// The rule behind [`added_edge_rows`] (Sajitha, 27 Oct 2026): an added edge takes the earliest
 /// `t_first` and the mean width of the store edges that share either of its ends. A T-junction
 /// end (a split node, in `split_edge`) is adjacent to the edge it splits.
-fn added_rows(added: &[AddedEdge], pos: &HashMap<i64, [f64; 2]>, split_edge: &HashMap<i64, usize>, edges: &[[i64; 2]], t_first: &[i64], segs: &[(i64, f64, f64, f64)]) -> Vec<AddedEdgeRow> {
+fn added_rows(
+    added: &[AddedEdge],
+    pos: &HashMap<i64, [f64; 2]>,
+    split_edge: &HashMap<i64, usize>,
+    edges: &[[i64; 2]],
+    t_first: &[i64],
+    segs: &[(i64, f64, f64, f64)],
+) -> Vec<AddedEdgeRow> {
     let mut acc: HashMap<i64, (f64, f64)> = HashMap::new(); // edge -> (sum width*len, sum len)
     for &(e, s0, s1, w) in segs {
         let l = s1 - s0;
@@ -252,9 +296,8 @@ fn added_rows(added: &[AddedEdge], pos: &HashMap<i64, [f64; 2]>, split_edge: &Ha
         .iter()
         .filter_map(|ae| {
             let (pu, pv) = (pos.get(&ae.u)?, pos.get(&ae.v)?);
-            let adjacent: Vec<usize> = (0..edges.len())
-                .filter(|&i| [ae.u, ae.v].iter().any(|n| edges[i].contains(n) || split_edge.get(n) == Some(&i)))
-                .collect();
+            let adjacent: Vec<usize> =
+                (0..edges.len()).filter(|&i| [ae.u, ae.v].iter().any(|n| edges[i].contains(n) || split_edge.get(n) == Some(&i))).collect();
             let t = adjacent.iter().filter_map(|&i| t_first.get(i).copied()).min().unwrap_or(0);
             let ws: Vec<f64> = adjacent.iter().filter_map(|&i| width(i)).collect();
             Some(AddedEdgeRow {

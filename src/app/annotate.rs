@@ -174,19 +174,13 @@ fn shortcut_label(ui: &egui::Ui, tool: Tool) -> egui::text::LayoutJob {
     let name = tool.name();
     let key = format!("{:?}", tool.key()).to_lowercase();
     let style = ui.style();
-    let plain = egui::TextFormat::simple(
-        egui::TextStyle::Button.resolve(style),
-        style.visuals.text_color(),
-    );
+    let plain = egui::TextFormat::simple(egui::TextStyle::Button.resolve(style), style.visuals.text_color());
     let mut job = egui::text::LayoutJob::default();
     match name.to_lowercase().find(&key) {
         Some(i) => {
             let end = i + key.len();
             job.append(&name[..i], 0.0, plain.clone());
-            let underline = egui::TextFormat {
-                underline: egui::Stroke::new(1.0, style.visuals.text_color()),
-                ..plain.clone()
-            };
+            let underline = egui::TextFormat { underline: egui::Stroke::new(1.0, style.visuals.text_color()), ..plain.clone() };
             job.append(&name[i..end], 0.0, underline);
             job.append(&name[end..], 0.0, plain);
         }
@@ -315,8 +309,12 @@ fn hyperedges_section(ui: &mut egui::Ui, st: &mut AnnotationState, store: &Store
     egui::CollapsingHeader::new(format!("Hyperedges ({})", st.own.hyperedges.len())).default_open(true).show(ui, |ui| {
         let (total, assigned) = super::hyperedge_tool::coverage(store, &st.own, time);
         let pct = if total > 0.0 { 100.0 * assigned / total } else { 0.0 };
-        ui.label(egui::RichText::new(format!("{:.1} of {:.1} mm assigned ({pct:.0}%) at this time", assigned / 1000.0, total / 1000.0)).weak().small())
-            .on_hover_text("pipeline edges that have appeared, excluding excluded and duplicate edges");
+        ui.label(
+            egui::RichText::new(format!("{:.1} of {:.1} mm assigned ({pct:.0}%) at this time", assigned / 1000.0, total / 1000.0))
+                .weak()
+                .small(),
+        )
+        .on_hover_text("pipeline edges that have appeared, excluding excluded and duplicate edges");
         egui::ScrollArea::vertical().max_height(180.0).id_salt("hyperedge_list").show(ui, |ui| {
             for (&id, h) in &st.own.hyperedges {
                 let length: f32 = super::hyperedge_tool::length(store, &st.own, h);
@@ -432,12 +430,8 @@ pub fn inspector_section(ui: &mut egui::Ui, st: &mut AnnotationState, target: Ta
         }
     }
 
-    let others: Vec<(String, Vec<String>)> = st
-        .others
-        .iter()
-        .map(|(a, _)| (a.author.clone(), facts(a, target)))
-        .filter(|(_, f)| !f.is_empty())
-        .collect();
+    let others: Vec<(String, Vec<String>)> =
+        st.others.iter().map(|(a, _)| (a.author.clone(), facts(a, target))).filter(|(_, f)| !f.is_empty()).collect();
     if !others.is_empty() {
         ui.separator();
         ui.strong("Other authors");
@@ -458,8 +452,7 @@ pub fn overlay(
     to_screen: impl Fn([f32; 2]) -> Pos2,
 ) -> Vec<Shape> {
     let mut shapes = vec![];
-    let layers = std::iter::once((&st.own, st.own_visible, 255u8))
-        .chain(st.others.iter().map(|(a, v)| (a, *v, 110)));
+    let layers = std::iter::once((&st.own, st.own_visible, 255u8)).chain(st.others.iter().map(|(a, v)| (a, *v, 110)));
     for (a, _, alpha) in layers.filter(|l| l.1) {
         let node_pos = |id: &i64| a.node_at(store, *id);
         let width = if alpha == 255 { 2.5 } else { 1.5 };
@@ -473,15 +466,16 @@ pub fn overlay(
         shapes.extend(a.excluded.iter().filter_map(|&e| edge_line(e, Color32::from_rgb(230, 60, 60))));
         shapes.extend(a.duplicate_of.keys().filter_map(|&e| edge_line(e, Color32::from_rgb(240, 150, 40))));
         for added in &a.added {
-            if let (Some((pu, tu)), Some((pv, tv))) = (node_pos(&added.u), node_pos(&added.v)) {
-                if tu <= t && tv <= t {
-                    let c = if selected_added == Some(added.id) { Color32::WHITE } else { Color32::from_rgb(60, 210, 230) };
-                    shapes.extend(Shape::dashed_line(&[to_screen(pu), to_screen(pv)], stroke(c), 6.0, 4.0));
-                    if let Some(n) = a.t_junction_of(added) {
-                        // the split point on the trunk: a ring, so the T reads as a junction
-                        let p = if n.id == added.v { pv } else { pu };
-                        shapes.push(Shape::circle_stroke(to_screen(p), 4.0, stroke(c)));
-                    }
+            if let (Some((pu, tu)), Some((pv, tv))) = (node_pos(&added.u), node_pos(&added.v))
+                && tu <= t
+                && tv <= t
+            {
+                let c = if selected_added == Some(added.id) { Color32::WHITE } else { Color32::from_rgb(60, 210, 230) };
+                shapes.extend(Shape::dashed_line(&[to_screen(pu), to_screen(pv)], stroke(c), 6.0, 4.0));
+                if let Some(n) = a.t_junction_of(added) {
+                    // the split point on the trunk: a ring, so the T reads as a junction
+                    let p = if n.id == added.v { pv } else { pu };
+                    shapes.push(Shape::circle_stroke(to_screen(p), 4.0, stroke(c)));
                 }
             }
         }

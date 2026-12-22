@@ -111,8 +111,9 @@ pub fn straightest(edges: &[RouteEdge], from: i64, to: i64, heading: Option<[f32
     if from == to {
         return None;
     }
-    // node -> (edge index, other node, direction leaving this node, travel direction on arrival)
-    let mut adj: HashMap<i64, Vec<(usize, i64, [f32; 2], [f32; 2])>> = HashMap::new();
+    /// (edge index, other node, direction leaving this node, travel direction on arrival)
+    type Leg = (usize, i64, [f32; 2], [f32; 2]);
+    let mut adj: HashMap<i64, Vec<Leg>> = HashMap::new();
     for (i, e) in edges.iter().enumerate() {
         let neg = |d: [f32; 2]| [-d[0], -d[1]];
         adj.entry(e.u).or_default().push((i, e.v, e.dir_u, neg(e.dir_v)));
@@ -189,8 +190,7 @@ mod tests {
 
     #[test]
     fn chain_of_orders_from_the_older_end() {
-        let mut s = Store::default();
-        s.node_ids = vec![1, 2, 3, 4];
+        let mut s = Store { node_ids: vec![1, 2, 3, 4], ..Default::default() };
         s.node_t = vec![5.0, 3.0, 2.0, 0.0];
         s.node_index = HashMap::from([(1, 0), (2, 1), (3, 2), (4, 3)]);
         s.edge_nodes = vec![[1, 2], [3, 2], [3, 4], [2, 4]];
@@ -202,8 +202,7 @@ mod tests {
 
     #[test]
     fn arc_end_directions_follow_edge_order() {
-        let mut s = Store::default();
-        s.node_ids = vec![1, 2];
+        let mut s = Store { node_ids: vec![1, 2], ..Default::default() };
         s.node_pos = vec![[0.0, 0.0], [100.0, 0.0]];
         s.node_index = HashMap::from([(1, 0), (2, 1)]);
         // arc stored node2 -> node1, bending up near node 2

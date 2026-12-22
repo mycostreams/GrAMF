@@ -16,9 +16,7 @@ pub struct WidthSegment {
 
 pub fn read_width_segments(path: &Path) -> Result<Vec<WidthSegment>, String> {
     let file = hdf5_metno::File::open(path).map_err(|e| e.to_string())?;
-    file.dataset("edge_width_segments")
-        .and_then(|d| d.read_raw::<WidthSegment>())
-        .map_err(|e| format!("/edge_width_segments: {e}"))
+    file.dataset("edge_width_segments").and_then(|d| d.read_raw::<WidthSegment>()).map_err(|e| format!("/edge_width_segments: {e}"))
 }
 
 /// One `/edge_width_timesteps` row (schema v2): both width estimators per (edge, frame).
@@ -34,9 +32,7 @@ pub struct WidthTimestep {
 /// Read on demand (exports only): ~0.6M rows on a large plate.
 pub fn read_width_timesteps(path: &Path) -> Result<Vec<WidthTimestep>, String> {
     let file = hdf5_metno::File::open(path).map_err(|e| e.to_string())?;
-    file.dataset("edge_width_timesteps")
-        .and_then(|d| d.read_raw::<WidthTimestep>())
-        .map_err(|e| format!("/edge_width_timesteps: {e}"))
+    file.dataset("edge_width_timesteps").and_then(|d| d.read_raw::<WidthTimestep>()).map_err(|e| format!("/edge_width_timesteps: {e}"))
 }
 
 /// Builds [`Store::width_t`] and its quantiles; see there.
@@ -73,19 +69,14 @@ pub(super) fn width_table(rows: &[WidthTimestep], n_frames: usize, n_edges: usiz
 pub(super) fn mean_widths(n_edges: usize, segments: &[WidthSegment]) -> Result<Vec<Option<(f32, f32)>>, String> {
     let mut sums = vec![(0.0_f64, 0.0_f64, 0.0_f64); n_edges];
     for seg in segments {
-        let sum = usize::try_from(seg.edge_id)
-            .ok()
-            .and_then(|e| sums.get_mut(e))
-            .ok_or("/edge_width_segments names an edge out of range")?;
+        let sum =
+            usize::try_from(seg.edge_id).ok().and_then(|e| sums.get_mut(e)).ok_or("/edge_width_segments names an edge out of range")?;
         let len = (seg.s_end_um - seg.s_start_um).max(0.0);
         if seg.width_um.is_finite() && len > 0.0 {
             *sum = (sum.0 + len * seg.width_um, sum.1 + len * seg.width_se_um, sum.2 + len);
         }
     }
-    Ok(sums
-        .into_iter()
-        .map(|(w, se, len)| (len > 0.0).then(|| ((w / len) as f32, (se / len) as f32)))
-        .collect())
+    Ok(sums.into_iter().map(|(w, se, len)| (len > 0.0).then(|| ((w / len) as f32, (se / len) as f32))).collect())
 }
 
 impl Store {

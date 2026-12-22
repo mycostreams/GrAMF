@@ -76,10 +76,7 @@ impl GraphRenderer {
         };
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Graph Bind Group Layout"),
-            entries: &[
-                entry(0, wgpu::BufferBindingType::Uniform),
-                entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
-            ],
+            entries: &[entry(0, wgpu::BufferBindingType::Uniform), entry(1, wgpu::BufferBindingType::Storage { read_only: true })],
         });
         let style_buffer = style_buffer(device, 1);
         let bind_group = bind_group(device, &bind_group_layout, &uniform_buffer, &style_buffer);
@@ -117,9 +114,8 @@ impl GraphRenderer {
 
     /// Highlights `edges` (empty clears the selection).
     pub fn set_selection(&mut self, device: &wgpu::Device, arcs: &Arcs, vertex_t: &[f32], edges: &[usize]) {
-        self.selection = (!edges.is_empty()).then(|| {
-            segments(device, arcs, vertex_t, edges.iter().copied(), |_| crate::colour::HIGHLIGHT, SELECTION_PX)
-        });
+        self.selection = (!edges.is_empty())
+            .then(|| segments(device, arcs, vertex_t, edges.iter().copied(), |_| crate::colour::HIGHLIGHT, SELECTION_PX));
     }
 
     /// Draws `(edge, s0, s1, colour)` spans — the part of each edge whose arc length lies in
@@ -132,14 +128,7 @@ impl GraphRenderer {
                 let (a, b) = (arcs.points[v], arcs.points[v + 1]);
                 let s_next = s + ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
                 if s >= s0 && s_next <= s1 {
-                    out.push(SegmentInstance {
-                        p0: a,
-                        p1: b,
-                        t: [f32::NEG_INFINITY; 2],
-                        colour,
-                        edge: e as u32,
-                        fixed_px: EVIDENCE_PX,
-                    });
+                    out.push(SegmentInstance { p0: a, p1: b, t: [f32::NEG_INFINITY; 2], colour, edge: e as u32, fixed_px: EVIDENCE_PX });
                 }
                 s = s_next;
             }
@@ -176,12 +165,7 @@ fn style_buffer(device: &wgpu::Device, n_edges: usize) -> wgpu::Buffer {
     })
 }
 
-fn bind_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    uniform: &wgpu::Buffer,
-    styles: &wgpu::Buffer,
-) -> wgpu::BindGroup {
+fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, styles: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Graph Bind Group"),
         layout,
@@ -232,11 +216,7 @@ fn upload(device: &wgpu::Device, instances: &[SegmentInstance]) -> Segments {
     }
 }
 
-fn create_pipeline(
-    device: &wgpu::Device,
-    surface_format: wgpu::TextureFormat,
-    layout: &wgpu::BindGroupLayout,
-) -> wgpu::RenderPipeline {
+fn create_pipeline(device: &wgpu::Device, surface_format: wgpu::TextureFormat, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("segments.wgsl"),
         source: wgpu::ShaderSource::Wgsl(include_str!("shader/segments.wgsl").into()),

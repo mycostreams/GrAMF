@@ -11,12 +11,7 @@ pub enum TimeUnit {
 }
 
 impl TimeUnit {
-    pub const ALL: [TimeUnit; 4] = [
-        TimeUnit::Frame,
-        TimeUnit::Utc,
-        TimeUnit::HoursSinceInoculation,
-        TimeUnit::HoursSinceCrossing,
-    ];
+    pub const ALL: [TimeUnit; 4] = [TimeUnit::Frame, TimeUnit::Utc, TimeUnit::HoursSinceInoculation, TimeUnit::HoursSinceCrossing];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -43,14 +38,10 @@ pub struct TimeAxis {
 impl TimeAxis {
     pub fn new(timepoints: Vec<i64>, quality: Vec<f64>, inoculation: Option<i64>, crossed: Option<i64>) -> Option<Self> {
         let first = *timepoints.first()?;
-        Some(Self {
-            crossing: crossed.map_or((first, true), |c| (c, false)),
-            timepoints,
-            quality,
-            inoculation,
-        })
+        Some(Self { crossing: crossed.map_or((first, true), |c| (c, false)), timepoints, quality, inoculation })
     }
 
+    #[allow(clippy::len_without_is_empty)] // never empty: `new` needs a first timepoint
     pub fn len(&self) -> usize {
         self.timepoints.len()
     }
@@ -68,8 +59,7 @@ impl TimeAxis {
         let hours = |since: i64| (t - since) as f64 / 3600.0;
         match unit {
             TimeUnit::Frame => format!("frame {i} / {}", self.len() - 1),
-            TimeUnit::Utc => DateTime::from_timestamp(t, 0)
-                .map_or_else(|| t.to_string(), |d| d.format("%Y-%m-%d %H:%M UTC").to_string()),
+            TimeUnit::Utc => DateTime::from_timestamp(t, 0).map_or_else(|| t.to_string(), |d| d.format("%Y-%m-%d %H:%M UTC").to_string()),
             TimeUnit::HoursSinceInoculation => match self.inoculation {
                 Some(start) => format!("{:.1} h since inoculation", hours(start)),
                 None => "inoculation date unknown".into(),

@@ -217,9 +217,7 @@ pub fn cover(store: &Store, added: &[AddedSegment], key: [i64; 3], points: &[[f3
     // each chain member's stretch of arc: the range of its samples' arc positions
     let spans = chain
         .iter()
-        .map(|&(e, _)| {
-            hits.iter().flatten().filter(|h| h.0 == e).fold([f32::NAN; 2], |r, h| [r[0].min(h.2), r[1].max(h.2)])
-        })
+        .map(|&(e, _)| hits.iter().flatten().filter(|h| h.0 == e).fold([f32::NAN; 2], |r, h| [r[0].min(h.2), r[1].max(h.2)]))
         .collect();
     let chain = chain
         .into_iter()

@@ -67,12 +67,12 @@ impl Settings {
         let dir = dir();
         let text = dir.as_ref().and_then(|d| std::fs::read_to_string(d.join("settings")).ok());
         let mut s = Self::parse(text.as_deref().unwrap_or(""));
-        if !text.as_deref().unwrap_or("").contains("author") {
-            if let Some(old) = dir.and_then(|d| std::fs::read_to_string(d.join("author")).ok()) {
-                let old = crate::annotations::sanitize_author(old.trim());
-                if !old.is_empty() {
-                    s.author = old;
-                }
+        if !text.as_deref().unwrap_or("").contains("author")
+            && let Some(old) = dir.and_then(|d| std::fs::read_to_string(d.join("author")).ok())
+        {
+            let old = crate::annotations::sanitize_author(old.trim());
+            if !old.is_empty() {
+                s.author = old;
             }
         }
         s
@@ -164,15 +164,15 @@ mod tests {
 
     #[test]
     fn round_trip_and_bad_lines() {
-        let mut s = Settings {
-            author: "anna".into(),
-            registry_dir: "/x/AMF-PlateList".into(),
-            session_gap_minutes: 30.0,
-            ..Settings::default()
-        };
+        let mut s =
+            Settings { author: "anna".into(), registry_dir: "/x/AMF-PlateList".into(), session_gap_minutes: 30.0, ..Settings::default() };
         s.setup_defaults.insert(
             "MORRISON".into(),
-            super::SetupDefault { transform: Similarity { scale: 995.5, theta: -0.25, mirror: false, t: [1.5, -2.0] }, camera: 6, video_scale: 1.1458 },
+            super::SetupDefault {
+                transform: Similarity { scale: 995.5, theta: -0.25, mirror: false, t: [1.5, -2.0] },
+                camera: 6,
+                video_scale: 1.1458,
+            },
         );
         s.volumes.insert("1ac59ce2".into(), "/x/AMOLF Dropbox/a=b/volume_registration.json".into());
         assert_eq!(Settings::parse(&s.to_text()), s);

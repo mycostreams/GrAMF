@@ -32,19 +32,10 @@ impl ApplicationHandler for App {
         self.last_size = (inner_size.width, inner_size.height);
 
         let viewport_id = gui_context.viewport_id();
-        let gui_state = State::new(
-            gui_context,
-            viewport_id,
-            &window_handle,
-            Some(window_handle.scale_factor() as _),
-            Some(Theme::Dark),
-            None,
-        );
+        let gui_state =
+            State::new(gui_context, viewport_id, &window_handle, Some(window_handle.scale_factor() as _), Some(Theme::Dark), None);
 
-        let (width, height) = (
-            window_handle.inner_size().width,
-            window_handle.inner_size().height,
-        );
+        let (width, height) = (window_handle.inner_size().width, window_handle.inner_size().height);
 
         if !self.initialized {
             env_logger::init();
@@ -54,10 +45,7 @@ impl ApplicationHandler for App {
                 self.native_menu = native_menu::NativeMenu::install();
             }
         }
-        let renderer =
-            pollster::block_on(
-                async move { AppRenderer::new(window_handle.clone(), width, height).await },
-            );
+        let renderer = pollster::block_on(async move { AppRenderer::new(window_handle.clone(), width, height).await });
         self.renderer = Some(renderer);
 
         self.gui_state = Some(gui_state);
@@ -70,19 +58,11 @@ impl ApplicationHandler for App {
     }
 
     /// Called when a window event occurs (e.g., keyboard input, resizing, etc.).
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
-        event: WindowEvent,
-    ) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
         // Ensure that the GUI state, renderer, window, and last render time are all available before processing the event
-        let (Some(gui_state), Some(renderer), Some(window), Some(last_render_time)) = (
-            self.gui_state.as_mut(),
-            self.renderer.as_mut(),
-            self.window.as_ref(),
-            self.last_render_time.as_mut(),
-        ) else {
+        let (Some(gui_state), Some(renderer), Some(window), Some(last_render_time)) =
+            (self.gui_state.as_mut(), self.renderer.as_mut(), self.window.as_ref(), self.last_render_time.as_mut())
+        else {
             return;
         };
 
@@ -105,21 +85,13 @@ impl ApplicationHandler for App {
         // Handle specific window events such as keyboard input, resizing, and redraw requests
         match event {
             WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        physical_key: winit::keyboard::PhysicalKey::Code(key_code),
-                        state,
-                        repeat,
-                        ..
-                    },
+                event: KeyEvent { physical_key: winit::keyboard::PhysicalKey::Code(key_code), state, repeat, .. },
                 ..
             } => match (key_code, state) {
                 (winit::keyboard::KeyCode::Escape, ElementState::Pressed) => escape = true,
                 // Space held: left-drag pans with any tool; a tap without a drag plays / pauses
-                (winit::keyboard::KeyCode::Space, ElementState::Pressed) => {
-                    if !repeat {
-                        (self.space_held, self.space_panned) = (true, false);
-                    }
+                (winit::keyboard::KeyCode::Space, ElementState::Pressed) if !repeat => {
+                    (self.space_held, self.space_panned) = (true, false);
                 }
                 (winit::keyboard::KeyCode::Space, ElementState::Released) => {
                     self.space_held = false;
@@ -130,8 +102,8 @@ impl ApplicationHandler for App {
                     }
                 }
                 (winit::keyboard::KeyCode::Home, ElementState::Pressed) => {
-                    let scatter = self.workflow == registration::Workflow::Registration
-                        && self.reg.as_ref().is_some_and(|r| r.scatter_hovered);
+                    let scatter =
+                        self.workflow == registration::Workflow::Registration && self.reg.as_ref().is_some_and(|r| r.scatter_hovered);
                     match self.reg.as_mut() {
                         Some(reg) if scatter => reg.scatter_reset(),
                         _ => renderer.fit(),
@@ -139,12 +111,12 @@ impl ApplicationHandler for App {
                 }
                 // Video registration: left / right switch between the selected position's runs
                 (key @ (winit::keyboard::KeyCode::ArrowLeft | winit::keyboard::KeyCode::ArrowRight), ElementState::Pressed)
-                    if self.workflow == registration::Workflow::Registration
-                        && self.reg.as_ref().is_some_and(|r| r.position.is_some()) =>
+                    if self.workflow == registration::Workflow::Registration && self.reg.as_ref().is_some_and(|r| r.position.is_some()) =>
                 {
                     if let Some(reg) = self.reg.as_mut() {
                         let n = reg.position.map_or(1, |p| reg.videos.positions[p].runs.len());
-                        reg.run = if key == winit::keyboard::KeyCode::ArrowLeft { reg.run.saturating_sub(1) } else { (reg.run + 1).min(n - 1) };
+                        reg.run =
+                            if key == winit::keyboard::KeyCode::ArrowLeft { reg.run.saturating_sub(1) } else { (reg.run + 1).min(n - 1) };
                     }
                 }
                 (key, ElementState::Pressed) => {
@@ -158,11 +130,7 @@ impl ApplicationHandler for App {
                 }
                 _ => (),
             },
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
                 let registering = self.workflow == registration::Workflow::Registration;
                 let boxing = !registering && self.annot.as_ref().is_some_and(|a| a.tool == Tool::BoxSelect);
                 let nudging = registering && self.reg.as_ref().is_some_and(|r| r.tool == registration::RegTool::Nudge);
@@ -204,19 +172,15 @@ impl ApplicationHandler for App {
                     self.dragging = pressed;
                     if pressed {
                         self.press = Some(self.cursor);
-                    } else if let Some(p) = self.press.take() {
-                        if (p.x - self.cursor.x).hypot(p.y - self.cursor.y) < 4.0 {
-                            click = Some(cursor);
-                        }
+                    } else if let Some(p) = self.press.take()
+                        && (p.x - self.cursor.x).hypot(p.y - self.cursor.y) < 4.0
+                    {
+                        click = Some(cursor);
                     }
                 }
             }
             // Right-drag pans with any tool (left-drag draws boxes with Box select).
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Right,
-                ..
-            } => self.dragging = state == ElementState::Pressed,
+            WindowEvent::MouseInput { state, button: MouseButton::Right, .. } => self.dragging = state == ElementState::Pressed,
             WindowEvent::CursorMoved { position, .. } => {
                 if let (Some((start, base)), Some(reg)) = (self.nudge_drag, self.reg.as_mut()) {
                     let now = renderer.screen_to_world([position.x as f32, position.y as f32]);
@@ -293,8 +257,7 @@ impl ApplicationHandler for App {
                     egui::pos2(x / ppp, y / ppp)
                 };
                 let registering = self.workflow == registration::Workflow::Registration;
-                let added_segments =
-                    self.store.as_ref().map_or_else(Vec::new, |s| added_segments(s, self.annot.as_ref()));
+                let added_segments = self.store.as_ref().map_or_else(Vec::new, |s| added_segments(s, self.annot.as_ref()));
                 let mut map_texts = vec![];
                 let overlay = match (registering, self.store.as_ref(), self.annot.as_ref(), self.reg.as_mut()) {
                     (true, Some(store), _, Some(reg)) => {
@@ -334,8 +297,7 @@ impl ApplicationHandler for App {
                             .trails
                             .iter()
                             .filter(|(name, w)| {
-                                w.len() >= 2
-                                    && self.trail_routes.get(&(st.author.clone(), (*name).clone())).is_some_and(|r| r.2.is_none())
+                                w.len() >= 2 && self.trail_routes.get(&(st.author.clone(), (*name).clone())).is_some_and(|r| r.2.is_none())
                             })
                             .map(|(name, _)| name.clone())
                             .collect()
@@ -401,19 +363,15 @@ impl ApplicationHandler for App {
                     if width == 0 || height == 0 {
                         return;
                     }
-                    egui_wgpu::ScreenDescriptor {
-                        size_in_pixels: [width, height],
-                        pixels_per_point,
-                    }
+                    egui_wgpu::ScreenDescriptor { size_in_pixels: [width, height], pixels_per_point }
                 };
 
                 // In registration the STG time follows the selected run.
                 if let (registration::Workflow::Registration, Some(reg), Some(timeline)) =
                     (self.workflow, self.reg.as_ref(), self.timeline.as_mut())
+                    && let Some(f) = reg.selected_run_utc().and_then(|t| crate::video::runs::stg_frame(t, &timeline.axis.timepoints))
                 {
-                    if let Some(f) = reg.selected_run_utc().and_then(|t| crate::video::runs::stg_frame(t, &timeline.axis.timepoints)) {
-                        timeline.index = f;
-                    }
+                    timeline.index = f;
                 }
                 if let Some(timeline) = &self.timeline {
                     renderer.time = timeline.index as f32;
@@ -443,7 +401,7 @@ impl ApplicationHandler for App {
                 Paint jobs and textures delta are used to render the egui UI
                 delta_time is used to update the scene based on time (e.g., for animations)
 
-                This function will render the graph scene, then the EGUI ui                
+                This function will render the graph scene, then the EGUI ui
                  */
                 renderer.image_style = self.layers.image;
                 renderer.render_frame(screen_descriptor, paint_jobs, textures_delta, delta_time);
@@ -459,8 +417,8 @@ impl ApplicationHandler for App {
 
         if escape {
             self.box_start = None;
-            let cancelled_step = self.annot.as_mut().and_then(|a| a.first.take()).is_some()
-                || self.annot.as_mut().is_some_and(|a| a.finish_hyperedge());
+            let cancelled_step =
+                self.annot.as_mut().and_then(|a| a.first.take()).is_some() || self.annot.as_mut().is_some_and(|a| a.finish_hyperedge());
             if !cancelled_step {
                 self.select(None);
             }

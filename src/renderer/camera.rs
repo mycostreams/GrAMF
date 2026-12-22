@@ -17,10 +17,7 @@ pub struct Camera {
 
 impl Camera {
     pub fn default() -> Self {
-        Self {
-            center: [0.0, 0.0],
-            half_height: 1.0,
-        }
+        Self { center: [0.0, 0.0], half_height: 1.0 }
     }
 
     pub fn ortho_view_matrix(&self, aspect_ratio: f32) -> cgmath::Matrix4<f32> {
@@ -45,18 +42,12 @@ impl Camera {
     /// World position (µm) under viewport pixel `px` of a viewport `size_px`.
     pub fn screen_to_world(&self, px: [f32; 2], size_px: [f32; 2]) -> [f32; 2] {
         let s = self.scale(size_px[1]);
-        [
-            self.center[0] + (px[0] - size_px[0] / 2.0) * s,
-            self.center[1] + (px[1] - size_px[1] / 2.0) * s,
-        ]
+        [self.center[0] + (px[0] - size_px[0] / 2.0) * s, self.center[1] + (px[1] - size_px[1] / 2.0) * s]
     }
 
     pub fn world_to_screen(&self, w: [f32; 2], size_px: [f32; 2]) -> [f32; 2] {
         let s = self.scale(size_px[1]);
-        [
-            (w[0] - self.center[0]) / s + size_px[0] / 2.0,
-            (w[1] - self.center[1]) / s + size_px[1] / 2.0,
-        ]
+        [(w[0] - self.center[0]) / s + size_px[0] / 2.0, (w[1] - self.center[1]) / s + size_px[1] / 2.0]
     }
 
     /// Moves the map with a cursor drag of `(dx, dy)` physical pixels.

@@ -78,7 +78,13 @@ pub struct Check {
 }
 
 fn check(ok: bool, warn_only: bool, text: String) -> Check {
-    let level = if ok { Level::Ok } else if warn_only { Level::Warn } else { Level::Fail };
+    let level = if ok {
+        Level::Ok
+    } else if warn_only {
+        Level::Warn
+    } else {
+        Level::Fail
+    };
     Check { level, text }
 }
 
@@ -127,12 +133,7 @@ pub fn health(path: &Path, store: &Store, datasets: &[DatasetInfo], annotations:
     }
     out.push(check(true, false, format!("/arcs_offsets: monotone CSR over {} points (checked on load)", store.arcs.points.len())));
 
-    let missing: usize = store
-        .edge_nodes
-        .iter()
-        .flatten()
-        .filter(|id| !store.node_index.contains_key(id))
-        .count();
+    let missing: usize = store.edge_nodes.iter().flatten().filter(|id| !store.node_index.contains_key(id)).count();
     out.push(check(missing == 0, false, format!("/edges endpoints missing from /nodes: {missing}")));
 
     let detached = store.detached_ends();
@@ -163,10 +164,10 @@ pub fn health(path: &Path, store: &Store, datasets: &[DatasetInfo], annotations:
 
     for d in datasets {
         let version = attr(d, "schema_version").and_then(|v| v.parse::<i64>().ok());
-        if let (Some(v), Some(known)) = (version, known_version(&d.path)) {
-            if v > known {
-                out.push(check(false, true, format!("{}: schema_version {v} is newer than GrAMF knows ({known})", d.path)));
-            }
+        if let (Some(v), Some(known)) = (version, known_version(&d.path))
+            && v > known
+        {
+            out.push(check(false, true, format!("{}: schema_version {v} is newer than GrAMF knows ({known})", d.path)));
         }
     }
 
@@ -196,11 +197,7 @@ fn column_names(dataset: &str, cols: usize) -> Vec<String> {
         _ if cols == 1 => return vec![dataset.to_string()],
         _ => &[],
     };
-    if known.len() == cols {
-        known.iter().map(|c| c.to_string()).collect()
-    } else {
-        (0..cols).map(|i| format!("col {i}")).collect()
-    }
+    if known.len() == cols { known.iter().map(|c| c.to_string()).collect() } else { (0..cols).map(|i| format!("col {i}")).collect() }
 }
 
 /// Every row about edge `e`: row `e` of each per-edge dataset, the rows of edge-keyed
@@ -269,11 +266,8 @@ pub struct Evidence {
 
 pub fn read_evidence(path: &Path, n_frames: usize, n_edges: usize) -> Result<Evidence, String> {
     let file = hdf5_metno::File::open(path).map_err(|e| e.to_string())?;
-    let (name, cols, arc_spans) = if file.dataset("arc_frame_matches").is_ok() {
-        ("arc_frame_matches", 4, true)
-    } else {
-        ("edge_time_runs", 3, false)
-    };
+    let (name, cols, arc_spans) =
+        if file.dataset("arc_frame_matches").is_ok() { ("arc_frame_matches", 4, true) } else { ("edge_time_runs", 3, false) };
     let ds = file.dataset(name).map_err(|_| "no matcher evidence (/edge_time_runs or /arc_frame_matches)".to_string())?;
     let attr_f = |n: &str| ds.attr(n).and_then(|a| a.read_scalar::<f64>()).ok();
     let attr_s = |n: &str| ds.attr(n).and_then(|a| a.read_scalar::<VarLenUnicode>()).map(|s| s.to_string()).ok();
@@ -296,7 +290,7 @@ pub fn read_evidence(path: &Path, n_frames: usize, n_edges: usize) -> Result<Evi
 
 #[cfg(test)]
 mod tests {
-    use super::{check, column_names, Level};
+    use super::{Level, check, column_names};
 
     #[test]
     fn columns() {

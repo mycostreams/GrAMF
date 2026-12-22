@@ -47,8 +47,13 @@ fn main() {
             }
         }
         let pct = |x: usize| 100.0 * x as f64 / rows.max(1) as f64;
-        println!("{name:<18} {rows:>8} {:>7.2} {:>8.2} {:>10.2} {build_ms:>9}{}", pct(same), pct(rev), pct(none),
-            if missing > 0 { format!("  ({missing} rows match no store edge)") } else { String::new() });
+        println!(
+            "{name:<18} {rows:>8} {:>7.2} {:>8.2} {:>10.2} {build_ms:>9}{}",
+            pct(same),
+            pct(rev),
+            pct(none),
+            if missing > 0 { format!("  ({missing} rows match no store edge)") } else { String::new() }
+        );
         tot += rows;
         tot_same += same;
     }
