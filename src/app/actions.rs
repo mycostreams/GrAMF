@@ -308,6 +308,10 @@ impl App {
                 st.own.registration.video_scale = Some(reg.video_scale());
                 reg.layer.video_scale = st.own.registration.video_scale;
             }
+            for (session, stamp) in reg.missing_stamps() {
+                st.own.registration.verified.insert(session, stamp);
+            }
+            reg.sync(&st.own.registration);
             let added = added_segments(store, Some(&*st));
             let (mut flow, sessions, runs, missing) = registration::flow_output(reg, store, &added);
             flow_note = format!(" · flow: {sessions} verified sessions, {runs} runs, {} measurements", flow.measurements.len());
@@ -411,8 +415,12 @@ impl App {
             let who = if f.written_by.is_empty() { "unknown writer" } else { f.written_by.as_str() };
             format!("{} runs written by {who}", f.run_paths.len())
         });
+        let moved = match self.reg.as_ref().map_or(0, |reg| reg.n_moved_since_verified()) {
+            0 => String::new(),
+            n => format!("Note: {n} of the verified sessions moved since you verified them.\n\n"),
+        };
         let question = format!(
-            "Write {}'s flow layer ({} runs, {} measurements), {} trails and {} roots into {}?\n\n\
+            "{moved}Write {}'s flow layer ({} runs, {} measurements), {} trails and {} roots into {}?\n\n\
              This replaces the store's flow layer (now: {current}), /flow_trails_* and /root_nodes. \
              The store as it is now is kept beside it as stg_store.h5.bak-before-gramf-publish-<date>. \
              Nothing else in the store changes.",
