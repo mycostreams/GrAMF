@@ -483,6 +483,51 @@ pub fn flow_output(
     (out, sessions, runs, missing)
 }
 
+/// Adds the runs of the flow layer `saved` earlier that are not in the open runs folder to
+/// `out`, so that saving with another or a partial folder open does not erase flow it cannot
+/// recompute. A run whose position is in the folder is kept only while its session is
+/// verified. Returns the number of runs kept.
+// ponytail: kept rows were matched with the cut-off and scale of their own save, while the
+// layer records one value; store them per run if these start to differ within a plate.
+pub fn keep_flow_not_in_folder(
+    reg: &Registration,
+    saved: &crate::annotations::FlowOutput,
+    out: &mut crate::annotations::FlowOutput,
+) -> usize {
+    use std::collections::{HashMap, HashSet};
+    if reg.layer.verified.is_empty() {
+        return 0;
+    }
+    let mut present = HashSet::new();
+    let mut unverified = HashSet::new();
+    for (i, session) in reg.sessions.iter().enumerate() {
+        let verified = reg.session_key(i).is_some_and(|k| reg.layer.verified.contains(&k));
+        for &p in &session.positions {
+            let position = &reg.videos.positions[p];
+            present.extend(position.runs.iter().map(|r| r.rel_path.as_str()));
+            if !verified {
+                unverified.insert(position.name.as_str());
+            }
+        }
+    }
+    let mut new_index = HashMap::new();
+    for (i, run) in saved.runs.iter().enumerate() {
+        let path = run.run_path.as_str();
+        let position = path.rsplit_once('/').map_or(path, |(position, _)| position);
+        if !present.contains(path) && !unverified.contains(position) {
+            new_index.insert(i as i64, out.runs.len() as i64);
+            out.runs.push(run.clone());
+        }
+    }
+    out.measurements.extend(
+        saved
+            .measurements
+            .iter()
+            .filter_map(|m| Some(crate::annotations::FlowMeasurementRow { run_index: *new_index.get(&m.run_index)?, ..*m })),
+    );
+    new_index.len()
+}
+
 impl Registration {
     /// Run `run` of position `p`'s flow rows under `sim` (`run_index` 0): each non-artifact
     /// video edge's flow on every STG edge of its chain. Empty: the run gives no flow (no
@@ -625,6 +670,31 @@ mod tests {
         assert_eq!(out.runs[0].run_path.as_str(), "p/on");
         assert!(!out.measurements.is_empty() && out.measurements.iter().all(|m| m.run_index == 0));
         assert_eq!(missing, vec![(0, 1)]);
+        // saving with a folder that lacks some saved runs keeps their flow, and only theirs
+        let mut saved = out.clone();
+        for path in ["p/deleted", "q/elsewhere"] {
+            let run_index = saved.runs.len() as i64;
+            saved.runs.push(crate::annotations::FlowRunRow { run_path: path.parse().unwrap(), ..out.runs[0].clone() });
+            saved.measurements.push(crate::annotations::FlowMeasurementRow { run_index, ..out.measurements[0] });
+        }
+        let paths = |f: &crate::annotations::FlowOutput| f.runs.iter().map(|r| r.run_path.to_string()).collect::<Vec<_>>();
+        let mut merged = out.clone();
+        assert_eq!(super::keep_flow_not_in_folder(&reg, &saved, &mut merged), 2);
+        assert_eq!(paths(&merged), ["p/on", "p/deleted", "q/elsewhere"], "p/on is recomputed, not doubled");
+        assert_eq!(merged.measurements.len(), out.measurements.len() + 2);
+        assert_eq!(merged.measurements.last().unwrap().run_index, 2);
+        // session p unverified: its flow goes, the run of the position outside the folder stays
+        let mut other = layer.clone();
+        other.verified = ["q".to_string()].into();
+        reg.sync(&other);
+        let mut merged = crate::annotations::FlowOutput::default();
+        assert_eq!(super::keep_flow_not_in_folder(&reg, &saved, &mut merged), 1);
+        assert_eq!((paths(&merged), merged.measurements[0].run_index), (vec!["q/elsewhere".to_string()], 0));
+        // nothing verified: no flow at all
+        other.verified.clear();
+        reg.sync(&other);
+        assert_eq!(super::keep_flow_not_in_folder(&reg, &saved, &mut Default::default()), 0);
+        reg.sync(&layer);
         // the panel's live view agrees
         assert_eq!(reg.runs_without_flow(&store, &[]), vec![(0, 1)]);
         assert_eq!((reg.chained_edges(0, 0, &store, &[]), reg.chained_edges(0, 1, &store, &[])), (Some(1), Some(0)));

@@ -298,8 +298,8 @@ impl App {
 
     pub(super) fn save_annotations(&mut self) -> bool {
         self.refresh_trail_routes();
-        // With video runs loaded, the flow layer is recomputed from the verified sessions;
-        // otherwise the one last loaded is kept.
+        // With video runs loaded, the flow layer is recomputed from the verified sessions, and the
+        // saved flow of runs outside the open folder is kept; otherwise the one last loaded is kept.
         let mut flow_note = String::new();
         if let (Some(reg), Some(store), Some(st)) = (self.reg.as_mut(), self.store.as_ref(), self.annot.as_mut()) {
             // Record the factor the runs were placed with, also when it only came from the setup
@@ -309,11 +309,15 @@ impl App {
                 reg.layer.video_scale = st.own.registration.video_scale;
             }
             let added = added_segments(store, Some(&*st));
-            let (flow, sessions, runs, missing) = registration::flow_output(reg, store, &added);
+            let (mut flow, sessions, runs, missing) = registration::flow_output(reg, store, &added);
             flow_note = format!(" · flow: {sessions} verified sessions, {runs} runs, {} measurements", flow.measurements.len());
             if !missing.is_empty() {
                 let names: Vec<String> = missing.iter().map(|&(p, run)| reg.run_path(p, run)).collect();
                 flow_note += &format!(" · {} runs without flow: {}", missing.len(), names.join(", "));
+            }
+            let kept = st.own.flow.as_ref().map_or(0, |saved| registration::keep_flow_not_in_folder(reg, saved, &mut flow));
+            if kept > 0 {
+                flow_note += &format!(" · kept the saved flow of {kept} runs that are not in the open folder");
             }
             st.own.flow = (!flow.runs.is_empty()).then_some(flow);
         }

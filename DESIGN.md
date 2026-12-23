@@ -403,7 +403,8 @@ Anchors, nudges and corrections are saved, so a registration can be reopened and
 (the registrator only stored their counts). As built (R5): every registration change is an annotation edit
 (undo/redo, unsaved marker); the flow layer is recomputed on save from **verified sessions
 only**, so unchecked placements never reach downstream analysis (FLW2605A003: 210 runs,
-6,462 measurements in 1.6 s). STHype's `read_flow_mappings` reads the result unchanged
+6,462 measurements in 1.6 s). Saved flow of runs that are not in the open runs folder is
+kept as it was, and the status line says how many. STHype's `read_flow_mappings` reads the result unchanged
 when its tables are placed in a store. On open, a store's existing `/flow_*`, trails and
 `/root_nodes` are offered for import, like `/root_nodes` today.
 
