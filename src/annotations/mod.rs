@@ -58,8 +58,9 @@ pub type RunEdge = (String, [i64; 3]);
 pub struct RegistrationLayer {
     /// Position name -> where its video centre sits on the STG (µm).
     pub anchors: BTreeMap<String, [f64; 2]>,
-    /// Verified sessions, by their first position's name.
-    pub verified: BTreeSet<String>,
+    /// Verified sessions, by their first position's name -> the placement they were verified in
+    /// (`Registration::placement_stamp`); empty in files from before it was recorded.
+    pub verified: BTreeMap<String, String>,
     /// Run path -> extra shift (µm) applied before the snap.
     pub nudges: BTreeMap<String, [f32; 2]>,
     /// A video edge's STG chain set by hand (replaces the automatic one).
@@ -149,7 +150,8 @@ pub enum Op {
     SetTrail(String, Option<Vec<i64>>),
     /// Registration (video positions and their runs):
     SetAnchor(String, Option<[f64; 2]>),
-    SetVerified(String, bool),
+    /// Session and the placement stamp it was verified in; `None`: not verified.
+    SetVerified(String, Option<String>),
     SetNudge(String, Option<[f32; 2]>),
     SetAssignment(RunEdge, Option<Vec<(EdgeRef, i8)>>),
     SetDisabled(RunEdge, bool),
@@ -186,7 +188,7 @@ impl Op {
                 None => format!("delete_trail name={name:?}"),
             },
             Op::SetAnchor(p, a) => format!("set_anchor position={p:?} at={a:?}"),
-            Op::SetVerified(s, v) => format!("set_verified session={s:?} value={v}"),
+            Op::SetVerified(s, v) => format!("set_verified session={s:?} value={}", v.is_some()),
             Op::SetNudge(r, n) => format!("set_nudge run={r:?} shift={n:?}"),
             Op::SetAssignment((r, k), c) => format!("set_assignment run={r:?} video_edge={k:?} chain={c:?}"),
             Op::SetDisabled((r, k), v) => format!("set_disabled run={r:?} video_edge={k:?} value={v}"),
@@ -363,11 +365,10 @@ impl Annotations {
                 Op::SetAnchor(p, was)
             }
             Op::SetVerified(s, v) => {
-                let was = self.registration.verified.contains(&s);
-                if v {
-                    self.registration.verified.insert(s.clone())
-                } else {
-                    self.registration.verified.remove(&s)
+                let r = &mut self.registration.verified;
+                let was = match v {
+                    Some(stamp) => r.insert(s.clone(), stamp),
+                    None => r.remove(&s),
                 };
                 Op::SetVerified(s, was)
             }
@@ -598,7 +599,7 @@ mod tests {
         a.edit(Op::SetNote(Target::Edge(812), Some("false bridge".into())));
         a.edit(Op::SetTrail("main".into(), Some(vec![1, 2, 9188])));
         a.edit(Op::SetAnchor("x_n10_38_y_4_484".into(), Some([31256.0, 37779.5])));
-        a.edit(Op::SetVerified("x_n10_886_y_3_999".into(), true));
+        a.edit(Op::SetVerified("x_n10_886_y_3_999".into(), Some("10000/0/0/12/-7/2/11500/1".into())));
         a.edit(Op::SetNudge("pos/20260609_150109".into(), Some([3.0, -2.5])));
         let run_edge = ("pos/20260609_150109".to_string(), [1, 6, 0]);
         a.edit(Op::SetAssignment(run_edge.clone(), Some(vec![(EdgeRef::Pipeline(23158), 1), (EdgeRef::Added(1_000_000), -1)])));
@@ -642,6 +643,10 @@ mod tests {
         let path = dir.join("annotations.simon.h5");
         save(&a, &path, &BTreeMap::new()).unwrap();
         let b = load(&path).unwrap();
+        // a file from before the verified placement was recorded still opens, tick included
+        hdf5_metno::File::open_rw(&path).unwrap().unlink("registration/verified/placement").unwrap();
+        let old = load(&path).unwrap().registration.verified;
+        assert_eq!(old, BTreeMap::from([("x_n10_886_y_3_999".to_string(), String::new())]));
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!((b.author.as_str(), b.fingerprint.as_str()), ("simon", "abc123"));
