@@ -70,14 +70,19 @@ fn session_status(reg: &Registration, i: usize, fit: Option<&SessionFit>) -> Str
     let Some(fit) = fit else {
         return "not placed".into();
     };
-    let verified = reg.session_key(i).is_some_and(|k| reg.layer.verified.contains(&k));
+    let verified = reg.session_key(i).is_some_and(|k| reg.layer.verified.contains_key(&k));
+    let verified = match (verified, reg.moved_since_verified(i, fit)) {
+        (_, true) => "moved since verified",
+        (true, _) => "verified",
+        _ => "unverified",
+    };
     let how = match (fit.inherited, fit.residuals.len()) {
         (true, _) => "from previous session".to_string(),
         (false, 0) => "setup default".to_string(),
         (false, 1) => "1 anchor".to_string(),
         (false, n) => format!("{n} anchors"),
     };
-    format!("{how} · {}", if verified { "verified" } else { "unverified" })
+    format!("{how} · {verified}")
 }
 
 /// The selected session's fit: score, anchors with residuals, and its buttons.
@@ -129,9 +134,21 @@ fn session_details(ui: &mut egui::Ui, reg: &mut Registration, fit: &SessionFit, 
             });
         }
         let key = reg.session_key(i).unwrap_or_default();
-        let mut verified = reg.layer.verified.contains(&key);
+        let mut verified = reg.layer.verified.contains_key(&key);
         if ui.checkbox(&mut verified, "Verified").on_hover_text("you checked that these videos sit on the right hyphae").changed() {
-            reg.pending.push(Op::SetVerified(key, verified));
+            let stamp = verified.then(|| reg.placement_stamp(fit));
+            reg.pending.push(Op::SetVerified(key.clone(), stamp));
+        }
+        if reg.moved_since_verified(i, fit) {
+            ui.horizontal(|ui| {
+                ui.colored_label(Color32::YELLOW, "moved since verified").on_hover_text(
+                    "the placement changed after you ticked Verified, here or in an earlier session this one follows. \
+                     Its flow is still saved and published.",
+                );
+                if ui.small_button("still right").on_hover_text("you checked the videos again in the new placement").clicked() {
+                    reg.pending.push(Op::SetVerified(key, Some(reg.placement_stamp(fit))));
+                }
+            });
         }
         // Network-scale calibration: video graphs are true µm, the STG is in the µm its pixel
         // size made it (PRINCE at nominal 2x reads about 1.15x long).

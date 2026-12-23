@@ -322,6 +322,44 @@ impl Registration {
         out
     }
 
+    /// What places a session's videos on the map, as text rounded to about 0.01 µm: kept with
+    /// the Verified tick, so that a later change shows. Nudges and hand-set edges are left out:
+    /// those are made on one run while looking at it.
+    pub fn placement_stamp(&self, fit: &SessionFit) -> String {
+        let r = |v: f64, per_unit: f64| (v * per_unit).round() as i64;
+        let s = &fit.sim;
+        format!(
+            "{}/{}/{}/{}/{}/{}/{}/{}",
+            r(s.scale, 1e4),
+            r(s.theta, 1e7),
+            s.mirror as u8,
+            r(s.t[0], 1e2),
+            r(s.t[1], 1e2),
+            self.camera(),
+            r(self.video_scale() as f64, 1e4),
+            self.snap() as u8
+        )
+    }
+
+    /// Session `i` is verified, but `fit` is not the placement it was verified in.
+    pub fn moved_since_verified(&self, i: usize, fit: &SessionFit) -> bool {
+        let stamp = self.session_key(i).and_then(|k| self.layer.verified.get(&k));
+        stamp.is_some_and(|stamp| !stamp.is_empty() && *stamp != self.placement_stamp(fit))
+    }
+
+    /// Number of verified sessions that moved since.
+    pub fn n_moved_since_verified(&self) -> usize {
+        self.fits().iter().enumerate().filter(|(i, fit)| fit.as_ref().is_some_and(|fit| self.moved_since_verified(*i, fit))).count()
+    }
+
+    /// The current stamp of each verified session in the open folder that has none yet (files
+    /// from before stamps existed).
+    pub fn missing_stamps(&self) -> Vec<(String, String)> {
+        let fits = self.fits();
+        let stamps = fits.iter().enumerate().filter_map(|(i, fit)| Some((self.session_key(i)?, self.placement_stamp(fit.as_ref()?))));
+        stamps.filter(|(key, _)| self.layer.verified.get(key).is_some_and(String::is_empty)).collect()
+    }
+
     pub fn session_key(&self, i: usize) -> Option<String> {
         self.sessions.get(i).map(|s| self.videos.positions[s.positions[0]].name.clone())
     }
@@ -454,7 +492,7 @@ pub fn flow_output(
     let (mut sessions, mut missing) = (0, vec![]);
     for (i, fit) in fits.iter().enumerate() {
         let (Some(fit), Some(key)) = (fit, reg.session_key(i)) else { continue };
-        if !reg.layer.verified.contains(&key) {
+        if !reg.layer.verified.contains_key(&key) {
             continue;
         }
         sessions += 1;
@@ -481,6 +519,51 @@ pub fn flow_output(
     }
     let runs = out.runs.len();
     (out, sessions, runs, missing)
+}
+
+/// Adds the runs of the flow layer `saved` earlier that are not in the open runs folder to
+/// `out`, so that saving with another or a partial folder open does not erase flow it cannot
+/// recompute. A run whose position is in the folder is kept only while its session is
+/// verified. Returns the number of runs kept.
+// ponytail: kept rows were matched with the cut-off and scale of their own save, while the
+// layer records one value; store them per run if these start to differ within a plate.
+pub fn keep_flow_not_in_folder(
+    reg: &Registration,
+    saved: &crate::annotations::FlowOutput,
+    out: &mut crate::annotations::FlowOutput,
+) -> usize {
+    use std::collections::{HashMap, HashSet};
+    if reg.layer.verified.is_empty() {
+        return 0;
+    }
+    let mut present = HashSet::new();
+    let mut unverified = HashSet::new();
+    for (i, session) in reg.sessions.iter().enumerate() {
+        let verified = reg.session_key(i).is_some_and(|k| reg.layer.verified.contains_key(&k));
+        for &p in &session.positions {
+            let position = &reg.videos.positions[p];
+            present.extend(position.runs.iter().map(|r| r.rel_path.as_str()));
+            if !verified {
+                unverified.insert(position.name.as_str());
+            }
+        }
+    }
+    let mut new_index = HashMap::new();
+    for (i, run) in saved.runs.iter().enumerate() {
+        let path = run.run_path.as_str();
+        let position = path.rsplit_once('/').map_or(path, |(position, _)| position);
+        if !present.contains(path) && !unverified.contains(position) {
+            new_index.insert(i as i64, out.runs.len() as i64);
+            out.runs.push(run.clone());
+        }
+    }
+    out.measurements.extend(
+        saved
+            .measurements
+            .iter()
+            .filter_map(|m| Some(crate::annotations::FlowMeasurementRow { run_index: *new_index.get(&m.run_index)?, ..*m })),
+    );
+    new_index.len()
 }
 
 impl Registration {
@@ -611,7 +694,7 @@ mod tests {
         let mut reg = super::Registration::new(videos, 30.0, &store, None);
         let mut layer = crate::annotations::RegistrationLayer { snap: Some(false), ..Default::default() };
         layer.anchors.insert("p".into(), [100.0, 0.0]);
-        layer.verified.insert("p".into());
+        layer.verified.insert("p".into(), String::new());
         reg.sync(&layer);
         // "on" runs along the arc; "off" sits 40 µm beside it, beyond the 10 µm threshold
         for (rel, y) in [("p/on", 0.0), ("p/off", 40.0)] {
@@ -625,6 +708,31 @@ mod tests {
         assert_eq!(out.runs[0].run_path.as_str(), "p/on");
         assert!(!out.measurements.is_empty() && out.measurements.iter().all(|m| m.run_index == 0));
         assert_eq!(missing, vec![(0, 1)]);
+        // saving with a folder that lacks some saved runs keeps their flow, and only theirs
+        let mut saved = out.clone();
+        for path in ["p/deleted", "q/elsewhere"] {
+            let run_index = saved.runs.len() as i64;
+            saved.runs.push(crate::annotations::FlowRunRow { run_path: path.parse().unwrap(), ..out.runs[0].clone() });
+            saved.measurements.push(crate::annotations::FlowMeasurementRow { run_index, ..out.measurements[0] });
+        }
+        let paths = |f: &crate::annotations::FlowOutput| f.runs.iter().map(|r| r.run_path.to_string()).collect::<Vec<_>>();
+        let mut merged = out.clone();
+        assert_eq!(super::keep_flow_not_in_folder(&reg, &saved, &mut merged), 2);
+        assert_eq!(paths(&merged), ["p/on", "p/deleted", "q/elsewhere"], "p/on is recomputed, not doubled");
+        assert_eq!(merged.measurements.len(), out.measurements.len() + 2);
+        assert_eq!(merged.measurements.last().unwrap().run_index, 2);
+        // session p unverified: its flow goes, the run of the position outside the folder stays
+        let mut other = layer.clone();
+        other.verified = [("q".to_string(), String::new())].into();
+        reg.sync(&other);
+        let mut merged = crate::annotations::FlowOutput::default();
+        assert_eq!(super::keep_flow_not_in_folder(&reg, &saved, &mut merged), 1);
+        assert_eq!((paths(&merged), merged.measurements[0].run_index), (vec!["q/elsewhere".to_string()], 0));
+        // nothing verified: no flow at all
+        other.verified.clear();
+        reg.sync(&other);
+        assert_eq!(super::keep_flow_not_in_folder(&reg, &saved, &mut Default::default()), 0);
+        reg.sync(&layer);
         // the panel's live view agrees
         assert_eq!(reg.runs_without_flow(&store, &[]), vec![(0, 1)]);
         assert_eq!((reg.chained_edges(0, 0, &store, &[]), reg.chained_edges(0, 1, &store, &[])), (Some(1), Some(0)));
@@ -637,5 +745,56 @@ mod tests {
         layer.nudges.insert("p/off".into(), [3.0, -2.0]);
         reg.sync(&layer);
         assert!(reg.position_nudged(0));
+    }
+
+    /// #66: session 2 inherits session 1's placement, so moving session 1's anchor moves it too.
+    #[test]
+    fn a_verified_session_that_moves_is_flagged() {
+        use crate::video::runs::{Position, Run, Setup, Videos};
+        let position = |name: &str, utc| Position {
+            name: name.into(),
+            stage_mm: [0.0, 0.0],
+            runs: vec![Run {
+                rel_path: format!("{name}/t"),
+                utc,
+                mode: "brightfield".into(),
+                run_nr: None,
+                delta_x_um: 1.0,
+                frame_size: [100, 100],
+                camera: String::new(),
+                stage_mm: None,
+            }],
+        };
+        let videos = Videos {
+            root: "/nonexistent".into(),
+            positions: vec![position("a", 0), position("b", 86_400)],
+            setup: Setup::Morrison,
+            skipped: vec![],
+        };
+        let mut reg = super::Registration::new(videos, 30.0, &Default::default(), None);
+        assert_eq!(reg.sessions.len(), 2);
+        let mut layer = crate::annotations::RegistrationLayer::default();
+        layer.anchors.insert("a".into(), [100.0, 0.0]);
+        reg.sync(&layer);
+        let stamp = reg.placement_stamp(reg.fits()[1].as_ref().unwrap());
+        layer.verified.insert("b".into(), stamp.clone());
+        reg.sync(&layer);
+        assert_eq!(reg.n_moved_since_verified(), 0);
+
+        layer.anchors.insert("a".into(), [130.0, 0.0]);
+        reg.sync(&layer);
+        assert_eq!(reg.n_moved_since_verified(), 1);
+        layer.anchors.insert("a".into(), [100.0, 0.0]);
+        reg.sync(&layer);
+        assert_eq!(reg.n_moved_since_verified(), 0, "moved back");
+        layer.video_scale = Some(1.2);
+        reg.sync(&layer);
+        assert_eq!(reg.n_moved_since_verified(), 1);
+
+        // a tick from an older file has no stamp: not flagged, and stamped on the next save
+        layer.verified.insert("b".into(), String::new());
+        reg.sync(&layer);
+        assert_eq!(reg.n_moved_since_verified(), 0);
+        assert_eq!(reg.missing_stamps(), [("b".to_string(), reg.placement_stamp(reg.fits()[1].as_ref().unwrap()))]);
     }
 }

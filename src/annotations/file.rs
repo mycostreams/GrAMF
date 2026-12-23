@@ -148,7 +148,8 @@ fn write_registration(f: &hdf5_metno::File, r: &RegistrationLayer, ints: &Ints, 
     floats(&a, "y_um", &r.anchors.values().map(|p| p[1]).collect::<Vec<_>>())?;
 
     let v = g.create_group("verified")?;
-    strs(&v, "session", &r.verified.iter().cloned().collect::<Vec<_>>())?;
+    strs(&v, "session", &r.verified.keys().cloned().collect::<Vec<_>>())?;
+    strs(&v, "placement", &r.verified.values().cloned().collect::<Vec<_>>())?;
 
     let n = g.create_group("nudges")?;
     strs(&n, "run_path", &r.nudges.keys().cloned().collect::<Vec<_>>())?;
@@ -204,7 +205,9 @@ fn read_registration(g: &hdf5_metno::Group) -> hdf5_metno::Result<RegistrationLa
     };
     let (names, xs, ys) = (strs("anchors/position")?, floats("anchors/x_um")?, floats("anchors/y_um")?);
     r.anchors = (0..names.len()).map(|i| (names[i].clone(), [xs[i], ys[i]])).collect();
-    r.verified = strs("verified/session")?.into_iter().collect();
+    // no placements in files from before they were recorded
+    let mut stamps = strs("verified/placement").unwrap_or_default().into_iter();
+    r.verified = strs("verified/session")?.into_iter().map(|s| (s, stamps.next().unwrap_or_default())).collect();
     let (runs, dx, dy) = (strs("nudges/run_path")?, floats("nudges/dx_um")?, floats("nudges/dy_um")?);
     r.nudges = (0..runs.len()).map(|i| (runs[i].clone(), [dx[i] as f32, dy[i] as f32])).collect();
     let run_edges = |p: &str| -> hdf5_metno::Result<Vec<RunEdge>> {

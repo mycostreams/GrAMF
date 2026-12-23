@@ -402,8 +402,10 @@ All in the author's `annotations.<author>.h5` (new optional groups; no schema bu
 Anchors, nudges and corrections are saved, so a registration can be reopened and corrected
 (the registrator only stored their counts). As built (R5): every registration change is an annotation edit
 (undo/redo, unsaved marker); the flow layer is recomputed on save from **verified sessions
-only**, so unchecked placements never reach downstream analysis (FLW2605A003: 210 runs,
-6,462 measurements in 1.6 s). STHype's `read_flow_mappings` reads the result unchanged
+only**, so unchecked placements never reach downstream analysis. A session whose placement changed
+after the tick is shown as "moved since verified"; its flow is still saved and published (FLW2605A003: 210 runs,
+6,462 measurements in 1.6 s). Saved flow of runs that are not in the open runs folder is
+kept as it was, and the status line says how many. STHype's `read_flow_mappings` reads the result unchanged
 when its tables are placed in a store. On open, a store's existing `/flow_*`, trails and
 `/root_nodes` are offered for import, like `/root_nodes` today.
 
